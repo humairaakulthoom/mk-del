@@ -1,0 +1,2722 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MK Delivery Mauritius — Live GPS Tracking, Partner Ledger & Dispatch</title>
+
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: {
+                            950: '#000000',
+                            900: '#0A0A0A',
+                            850: '#121212',
+                            800: '#18181B',
+                        },
+                        mkred: {
+                            500: '#EF4444',
+                            600: '#DC2626',
+                            700: '#B91C1C',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Leaflet CSS & JS for Interactive Mauritius GPS Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        html, body {
+            background-color: #000000;
+            color: #F4F4F5;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Custom Dark Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #000000; }
+        ::-webkit-scrollbar-thumb { background: #27272A; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #EF4444; }
+
+        /* Leaflet Dark Map Container */
+        #live-map {
+            height: 410px;
+            width: 100%;
+            z-index: 10;
+            background: #050505;
+        }
+        @media (min-width: 1024px) {
+            #live-map { height: 470px; }
+        }
+        .leaflet-container { background: #050505 !important; font-family: 'Inter', sans-serif !important; }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background: #0A0A0A !important;
+            color: #F4F4F5 !important;
+            border: 1px solid #27272A !important;
+            border-radius: 12px !important;
+        }
+
+        /* Pulsing Courier Marker */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.85); opacity: 0.9; }
+            70% { transform: scale(1.65); opacity: 0; }
+            100% { transform: scale(1.65); opacity: 0; }
+        }
+        .vehicle-pulse {
+            position: relative;
+        }
+        .vehicle-pulse::after {
+            content: '';
+            position: absolute;
+            inset: -5px;
+            border-radius: 9999px;
+            border: 2px solid #EF4444;
+            animation: pulse-ring 1.8s infinite ease-out;
+            pointer-events: none;
+        }
+
+        /* Whole-Page Inline Edit Highlighting */
+        body.page-edit-active [data-editable] {
+            outline: 2px dashed #EF4444;
+            outline-offset: 4px;
+            border-radius: 8px;
+            cursor: text;
+            background-color: rgba(239, 68, 68, 0.08);
+            transition: all 0.2s ease;
+        }
+        body.page-edit-active [data-editable]:focus {
+            outline: 2px solid #F59E0B;
+            background-color: rgba(245, 158, 11, 0.14);
+        }
+
+        /* Role Permission Disabled State */
+        .perm-locked {
+            opacity: 0.42 !important;
+            pointer-events: none !important;
+            filter: grayscale(0.6);
+        }
+    </style>
+</head>
+<body class="bg-black text-zinc-100 min-h-screen flex flex-col selection:bg-mkred-600 selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
+
+    <!-- Owner Whole-Page Inline Edit Command Bar (Shown when Edit Mode is Active) -->
+    <div id="edit-mode-banner" class="hidden bg-gradient-to-r from-mkred-700 via-mkred-600 to-amber-600 text-white px-4 py-2.5 text-xs font-bold shadow-lg border-b border-red-400/40">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <i data-lucide="edit-3" class="w-4 h-4 animate-pulse"></i>
+                <span>WHOLE-PAGE EDIT MODE ACTIVE: Click any highlighted heading, banner, or description on the page to edit text directly.</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="saveInlineEdits()" class="bg-black hover:bg-zinc-900 text-emerald-400 border border-emerald-500/40 px-3 py-1 rounded-lg font-extrabold transition flex items-center gap-1">
+                    <i data-lucide="save" class="w-3.5 h-3.5"></i> Save Page Edits
+                </button>
+                <button onclick="toggleWholePageEdit(false)" class="bg-white/20 hover:bg-white/30 text-white px-3 py-1 rounded-lg font-bold transition">
+                    Done Editing
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Client Deep-Link Public Tracking Banner (?track=ID#live) -->
+    <div id="client-live-view-banner" class="hidden bg-gradient-to-r from-emerald-950 via-obsidian-900 to-emerald-950 border-b border-emerald-500/40 px-4 py-2.5 text-xs">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-emerald-300 font-bold">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                <span>LIVE CLIENT TRACKING VIEW — Tracking Parcel <strong id="client-banner-id" class="font-mono text-white">MK-2026-8841</strong> in Real Time</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] text-zinc-400">Protected by MK Privacy Shield</span>
+                <button onclick="exitPublicClientLinkMode()" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg text-[11px] font-bold border border-zinc-700">
+                    Exit Client Link View
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation & Brand Header -->
+    <header class="sticky top-0 z-40 bg-black/95 backdrop-blur-md border-b border-zinc-800/90 shadow-2xl">
+        <!-- Owner Editable Announcement Strip -->
+        <div class="bg-obsidian-900 border-b border-zinc-800/80 px-4 py-1.5 text-center">
+            <p data-editable="announcement_bar" class="text-[11px] sm:text-xs font-semibold text-zinc-300 tracking-wide">
+                🇲🇺 <span class="text-mkred-500 font-extrabold">MK DELIVERY MAURITIUS</span> • Express Island-Wide Same-Day Courier • Live GPS & Android Auto Dispatch
+            </p>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand Logo & Identity -->
+            <div class="flex items-center gap-3">
+                <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black border-2 border-zinc-400/80 shadow-[0_0_20px_rgba(239,68,68,0.45)] overflow-hidden flex items-center justify-center shrink-0 relative">
+                    <img src="1000047701.jpg" alt="MK Delivery Logo" class="w-full h-full object-cover scale-110" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                    <div class="hidden w-full h-full bg-gradient-to-br from-mkred-600 to-black flex flex-col items-center justify-center text-white font-black text-xs leading-none">
+                        <span>MK</span>
+                        <span class="text-[8px] tracking-tighter text-zinc-300">DELIVERY</span>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 data-editable="brand_title" class="text-lg sm:text-xl font-black tracking-tight text-white">
+                            MK <span class="text-mkred-500">DELIVERY</span>
+                        </h1>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-mkred-600/20 text-mkred-400 border border-mkred-500/40">
+                            MAURITIUS
+                        </span>
+                    </div>
+                    <p data-editable="brand_tagline" class="text-[11px] sm:text-xs text-zinc-400 font-medium">
+                        High-Speed Logistics • Live GPS • Partner Hub
+                    </p>
+                </div>
+            </div>
+
+            <!-- Right Status & Quick-Action Command Pills -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Privacy Shield Pill -->
+                <button onclick="togglePrivacyShield()" id="header-privacy-pill" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold border transition bg-emerald-950/60 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70" title="Toggle Customer PII Privacy Shield">
+                    <i data-lucide="shield-check" id="header-privacy-icon" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span id="header-privacy-text">Privacy: ON</span>
+                </button>
+
+                <!-- Owner / Role Status Pill -->
+                <button onclick="openOwnerPinModal()" id="header-role-pill" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold border transition bg-obsidian-900 border-amber-500/40 text-amber-300 hover:bg-zinc-800" title="Owner PIN Lock & Role Switcher">
+                    <i data-lucide="unlock" id="header-role-icon" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span id="header-role-text">Owner (Unlocked)</span>
+                </button>
+
+                <!-- Inline Edit Mode Quick Button (Visible when Owner Unlocked) -->
+                <button onclick="toggleWholePageEdit()" id="header-edit-btn" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-zinc-700 bg-obsidian-900 hover:bg-zinc-800 text-zinc-200 transition" title="Toggle Whole-Page Inline Text Editing">
+                    <i data-lucide="pen-tool" class="w-3.5 h-3.5 text-mkred-400"></i>
+                    <span class="hidden md:inline">Edit Page</span>
+                </button>
+
+                <!-- TikTok Quick Link -->
+                <a id="header-tiktok-anchor" href="https://www.tiktok.com/@mkdelivery" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-zinc-700 bg-obsidian-900 hover:bg-zinc-800 text-white transition" title="Follow @mkdelivery on TikTok">
+                    <svg class="w-3.5 h-3.5 fill-current text-white" viewBox="0 0 24 24"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>
+                    <span id="header-tiktok-label" class="hidden sm:inline">@mkdelivery</span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Primary Navigation Tabs -->
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 pb-2.5 overflow-x-auto">
+            <div class="flex items-center gap-1.5 min-w-max">
+                <button onclick="switchTab('track')" id="tab-btn-track" class="tab-btn active flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition bg-mkred-600 text-white shadow-lg shadow-mkred-600/25">
+                    <i data-lucide="navigation" class="w-4 h-4"></i>
+                    <span>Track & Live Map</span>
+                </button>
+                <button onclick="switchTab('partners')" id="tab-btn-partners" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition bg-obsidian-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800">
+                    <i data-lucide="briefcase" class="w-4 h-4 text-amber-400"></i>
+                    <span>Partner Profiles & Rs Totals</span>
+                </button>
+                <button onclick="switchTab('book')" id="tab-btn-book" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition bg-obsidian-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800">
+                    <i data-lucide="package-plus" class="w-4 h-4 text-emerald-400"></i>
+                    <span>Book Parcel & Customers</span>
+                </button>
+                <button onclick="switchTab('androidauto')" id="tab-btn-androidauto" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition bg-obsidian-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800">
+                    <i data-lucide="car" class="w-4 h-4 text-sky-400"></i>
+                    <span>Android Auto Cockpit</span>
+                </button>
+                <button onclick="switchTab('owner')" id="tab-btn-owner" class="tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition bg-obsidian-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800">
+                    <i data-lucide="shield-alert" class="w-4 h-4 text-mkred-400"></i>
+                    <span>Permissions & Owner</span>
+                </button>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
+
+        <!-- ========================================================= -->
+        <!-- TAB 1: TRACK & LIVE GPS MAP                               -->
+        <!-- ========================================================= -->
+        <section id="tab-track" class="tab-panel space-y-6">
+            <!-- Top Parcel Selector & Quick Search Strip -->
+            <div class="bg-obsidian-900 rounded-2xl p-4 sm:p-5 border border-zinc-800 shadow-xl space-y-4">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                        <h2 data-editable="track_section_title" class="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+                            <i data-lucide="radar" class="w-5 h-5 text-mkred-500"></i>
+                            <span>Live Mauritius Parcel Telemetry & Dispatch</span>
+                        </h2>
+                        <p data-editable="track_section_subtitle" class="text-xs text-zinc-400 mt-0.5">Select an active shipment below or enter a Tracking ID to view real-time GPS, ETA, and Android Auto route.</p>
+                    </div>
+                    <form onsubmit="searchParcelById(event)" class="flex items-center gap-2 w-full md:w-auto">
+                        <input type="text" id="parcel-search-input" placeholder="e.g. MK-2026-8841" class="w-full md:w-52 px-3.5 py-2 bg-black border border-zinc-700 rounded-xl text-xs font-mono text-white placeholder-zinc-500 focus:border-mkred-500 focus:outline-none">
+                        <button type="submit" class="bg-mkred-600 hover:bg-mkred-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition shrink-0">
+                            Track ID
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Horizontal Shipment Pills -->
+                <div id="shipment-selector-pills" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+            </div>
+
+            <!-- Main Two-Column Map & Parcel Telemetry Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Left Column: Live Leaflet Map + Telemetry HUD (7 Cols) -->
+                <div class="lg:col-span-7 space-y-4">
+                    <div class="bg-obsidian-900 rounded-2xl border border-zinc-800 overflow-hidden shadow-2xl relative">
+                        <!-- Top Map Overlay Bar -->
+                        <div class="px-4 py-3 bg-black/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                <span class="text-xs font-extrabold text-white tracking-wide uppercase">Live GPS Satellite Feed</span>
+                                <span id="map-privacy-zone-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                    ~420m Privacy Zone Active
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button onclick="toggleSimulation()" id="sim-toggle-btn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white border border-zinc-700 flex items-center gap-1.5 transition">
+                                    <i data-lucide="pause" id="sim-toggle-icon" class="w-3.5 h-3.5 text-amber-400"></i>
+                                    <span id="sim-toggle-label">Pause GPS</span>
+                                </button>
+                                <button onclick="recenterMap()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 border border-zinc-700 flex items-center gap-1 transition" title="Fit Route in View">
+                                    <i data-lucide="crosshair" class="w-3.5 h-3.5 text-sky-400"></i>
+                                    <span>Center</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Leaflet Map Canvas -->
+                        <div id="live-map"></div>
+
+                        <!-- Bottom Telemetry HUD -->
+                        <div class="grid grid-cols-3 divide-x divide-zinc-800 bg-black border-t border-zinc-800">
+                            <div class="p-3 sm:p-4 text-center">
+                                <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Estimated Arrival</div>
+                                <div id="hud-eta" class="font-mono text-base sm:text-xl font-black text-emerald-400 mt-0.5">14 mins</div>
+                            </div>
+                            <div class="p-3 sm:p-4 text-center">
+                                <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Courier Speed</div>
+                                <div id="hud-speed" class="font-mono text-base sm:text-xl font-black text-white mt-0.5">56 km/h</div>
+                            </div>
+                            <div class="p-3 sm:p-4 text-center">
+                                <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">GPS Coordinates</div>
+                                <div id="hud-coords" class="font-mono text-xs sm:text-sm font-bold text-sky-400 mt-1">-20.060, 57.555</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Android Auto & Auto-Dispatch Action Bar -->
+                    <div class="bg-obsidian-900 rounded-2xl p-4 sm:p-5 border border-zinc-800 shadow-xl space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-400">Driver & Client Dispatch Actions</span>
+                            <span id="android-auto-url-preview" class="font-mono text-[10px] text-zinc-500 truncate max-w-xs">https://www.google.com/maps/dir/...</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button data-perm="launchAndroidAuto" onclick="launchAndroidAuto()" class="w-full bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white font-extrabold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-sky-600/20 flex items-center justify-center gap-2 transition">
+                                <i data-lucide="navigation-2" class="w-4 h-4"></i>
+                                <span>Open in Android Auto</span>
+                            </button>
+                            <button data-perm="updateStatus" onclick="dispatchAndNotifyClient()" class="w-full bg-gradient-to-r from-[#25D366] to-emerald-600 hover:brightness-110 text-black font-black py-3 px-4 rounded-xl text-xs sm:text-sm shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition">
+                                <i data-lucide="send" class="w-4 h-4"></i>
+                                <span>Dispatch & Auto-Notify Client</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Active Parcel Details, Customer Privacy Gate & Timeline (5 Cols) -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="bg-obsidian-900 rounded-2xl p-5 sm:p-6 shadow-xl border border-zinc-800 space-y-5">
+                        <!-- Header ID & Status -->
+                        <div class="flex items-start justify-between gap-2 border-b border-zinc-800 pb-4">
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Tracking ID</span>
+                                    <span id="privacy-active-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">
+                                        <i data-lucide="shield" class="w-2.5 h-2.5"></i> Privacy Shield Active
+                                    </span>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-2 mt-1">
+                                    <h2 id="detail-id" class="font-mono text-xl sm:text-2xl font-black text-white">MK-2026-8841</h2>
+                                    <span id="detail-parcel-pin-pill" class="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg bg-zinc-900 border border-amber-500/40 text-amber-300" title="Customer 4-Digit Tracking Verification PIN">PIN: 4829</span>
+                                </div>
+                                <p id="detail-desc" class="text-xs text-zinc-400 mt-1">Electronics Box • Priority Express (2.4 kg)</p>
+                            </div>
+                            <div class="flex flex-col items-end gap-2">
+                                <span id="detail-status-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Out for Delivery</span>
+                                <div class="flex items-center gap-1.5">
+                                    <button onclick="copyClientDirectTrackUrl()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold text-sky-300 border border-zinc-700 flex items-center gap-1 transition" title="Copy Public Live Tracking Link">
+                                        <i data-lucide="link" class="w-3 h-3"></i> Live Link
+                                    </button>
+                                    <button onclick="copyTrackingNumber()" class="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition" title="Copy Tracking ID">
+                                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4-Digit Customer Tracking PIN Verification Gate (Active on Public Deep-Links) -->
+                        <div id="customer-pin-gate-card" class="hidden bg-gradient-to-br from-zinc-950 via-obsidian-900 to-black rounded-2xl p-4 border border-mkred-500/60 shadow-xl space-y-3">
+                            <div class="flex items-start gap-2.5">
+                                <div class="p-2 rounded-xl bg-mkred-600/20 border border-mkred-500/40 text-mkred-400 shrink-0">
+                                    <i data-lucide="key-round" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-extrabold text-white text-sm">Customer Privacy Verification Gate</h3>
+                                    <p class="text-[11px] text-zinc-400">Live transit status is active. Enter your 4-digit WhatsApp Parcel PIN to unlock exact street address, full recipient name & doorstep pin.</p>
+                                </div>
+                            </div>
+                            <form onsubmit="submitParcelPinGate(event)" class="flex flex-wrap gap-2">
+                                <input type="text" id="parcel-pin-gate-input" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" required placeholder="0000" class="w-32 px-3 py-2 bg-black border border-zinc-700 rounded-xl text-center font-mono text-sm tracking-[0.25em] font-extrabold text-white focus:ring-2 focus:ring-mkred-500 focus:outline-none">
+                                <button type="submit" class="bg-mkred-600 hover:bg-mkred-500 text-white font-extrabold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5">
+                                    <i data-lucide="unlock" class="w-3.5 h-3.5"></i> Unlock Details
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Customer & Partner Info Card -->
+                        <div class="bg-black rounded-xl p-4 border border-zinc-800 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div id="detail-avatar" class="w-10 h-10 rounded-full bg-mkred-600/20 border border-mkred-500/40 text-mkred-400 font-black text-xs flex items-center justify-center shrink-0">AR</div>
+                                    <div>
+                                        <div id="detail-customer-name" class="text-sm font-extrabold text-white">A**** R********</div>
+                                        <div id="detail-customer-phone" class="font-mono text-xs text-zinc-400">+230 57** **12</div>
+                                    </div>
+                                </div>
+                                <button data-perm="sendWhatsApp" onclick="sendWhatsAppForActive()" class="bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#25D366] border border-[#25D366]/40 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition">
+                                    <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp
+                                </button>
+                            </div>
+
+                            <div class="pt-2 border-t border-zinc-800/80 space-y-2 text-xs">
+                                <div class="flex items-start gap-2">
+                                    <i data-lucide="package" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i>
+                                    <div>
+                                        <span class="text-zinc-500">Pickup Hub:</span>
+                                        <span id="detail-pickup" class="text-zinc-300 font-medium">Caudan Waterfront Hub, Port Louis</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-2">
+                                    <i data-lucide="map-pin" class="w-3.5 h-3.5 text-mkred-500 shrink-0 mt-0.5"></i>
+                                    <div>
+                                        <span class="text-zinc-500">Drop-off:</span>
+                                        <span id="detail-dropoff" class="text-white font-semibold">Grand Baie Area (Street Redacted)</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-between pt-1">
+                                    <div class="text-[11px] text-zinc-400">
+                                        Partner: <button onclick="openPartnerFromActiveParcel()" id="detail-partner-link" class="text-amber-400 hover:underline font-bold">MK Creation</button>
+                                    </div>
+                                    <span id="detail-fee-badge" class="font-mono text-xs font-bold text-emerald-400">Rs 250 • Paid</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Progress Timeline & Next Stage Trigger -->
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xs font-extrabold uppercase tracking-wider text-zinc-400">Delivery Progress Timeline</h3>
+                                <button data-perm="updateStatus" onclick="advanceActiveParcelStatus()" class="bg-mkred-600 hover:bg-mkred-500 text-white text-xs font-extrabold px-3 py-1.5 rounded-lg transition flex items-center gap-1">
+                                    <span>Advance Stage</span>
+                                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div id="timeline-container" class="space-y-1 pl-1"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Auto-Dispatch Notification Audit Log -->
+            <div class="bg-obsidian-900 rounded-2xl p-5 border border-zinc-800 shadow-xl space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="bell-ring" class="w-4 h-4 text-[#25D366]"></i>
+                        <h3 class="text-sm font-extrabold text-white">Automatic Client Dispatch Notification Feed</h3>
+                    </div>
+                    <span id="dispatch-log-count-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0 Sent</span>
+                </div>
+                <div id="track-dispatch-log-list" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 2: PARTNER PROFILES & FINANCIAL LEDGER                -->
+        <!-- ========================================================= -->
+        <section id="tab-partners" class="tab-panel hidden space-y-6">
+            <!-- Header & Add Partner Trigger -->
+            <div class="bg-obsidian-900 rounded-2xl p-5 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h2 data-editable="partners_title" class="text-lg font-extrabold text-white flex items-center gap-2">
+                        <i data-lucide="building-2" class="w-5 h-5 text-amber-400"></i>
+                        <span>Partner Merchant Profiles & Mauritian Rupee (Rs) Ledgers</span>
+                    </h2>
+                    <p data-editable="partners_subtitle" class="text-xs text-zinc-400 mt-0.5">Select any partner to inspect itemized parcels sent, toggle Paid/Pending settlements, and send WhatsApp statements.</p>
+                </div>
+                <button data-perm="managePartners" onclick="toggleAddPartnerForm()" class="bg-mkred-600 hover:bg-mkred-500 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    <span>Add New Partner</span>
+                </button>
+            </div>
+
+            <!-- Collapsible Add Partner Form -->
+            <form id="add-partner-form" onsubmit="handleCreatePartner(event)" class="hidden bg-obsidian-900 rounded-2xl p-5 border border-amber-500/40 space-y-4">
+                <h3 class="text-sm font-extrabold text-amber-300">Register New MK Delivery Merchant Partner</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <input type="text" id="new-partner-name" required placeholder="Business / Partner Name" class="px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none">
+                    <input type="text" id="new-partner-contact" required placeholder="Contact Person" class="px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none">
+                    <input type="text" id="new-partner-phone" required placeholder="+230 5700 0000" class="px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs font-mono text-white focus:border-amber-400 focus:outline-none">
+                    <input type="text" id="new-partner-hub" required placeholder="Default Pickup Hub (e.g. Port Louis)" class="px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none">
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button type="button" onclick="toggleAddPartnerForm()" class="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black">Save Partner Profile</button>
+                </div>
+            </form>
+
+            <!-- Partner Summary Cards Grid -->
+            <div id="partner-cards-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+
+            <!-- Selected Partner Detailed Ledger -->
+            <div id="partner-ledger-container" class="bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 shadow-2xl space-y-6"></div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 3: BOOK NEW PARCEL & CUSTOMER DIRECTORY               -->
+        <!-- ========================================================= -->
+        <section id="tab-book" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left: Book New Parcel Form (6 Cols) -->
+            <div class="lg:col-span-6 bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 shadow-xl space-y-5">
+                <div class="border-b border-zinc-800 pb-4">
+                    <h2 data-editable="book_form_title" class="text-lg font-extrabold text-white flex items-center gap-2">
+                        <i data-lucide="package-plus" class="w-5 h-5 text-emerald-400"></i>
+                        <span>Create & Dispatch New Parcel</span>
+                    </h2>
+                    <p class="text-xs text-zinc-400 mt-0.5">Generates a tracking ID, 4-digit customer privacy PIN, partner ledger entry, and optional auto-dispatch alert.</p>
+                </div>
+
+                <form onsubmit="handleBookParcel(event)" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Customer Full Name</label>
+                            <input type="text" id="book-name" required placeholder="e.g. Priya Jugnauth" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Mauritius WhatsApp Phone (+230)</label>
+                            <input type="text" id="book-phone" required value="+230 5" placeholder="+230 5712 3456" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs font-mono text-white focus:border-mkred-500 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Pickup Hub</label>
+                            <select id="book-pickup" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                                <option value="Caudan Waterfront Hub, Port Louis|-20.1609|57.5012">Port Louis — Caudan Hub</option>
+                                <option value="Bagatelle Mall Logistics Point, Moka|-20.2244|57.4969">Moka — Bagatelle Hub</option>
+                                <option value="Ebene Cybercity Tower 1|-20.2449|57.4917">Ebene — Cybercity Point</option>
+                                <option value="Trianon Shopping Park, Quatre Bornes|-20.2564|57.4882">Quatre Bornes — Trianon</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Drop-off Locality / Preset</label>
+                            <select id="book-dropoff-preset" onchange="applyDropoffPreset()" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                                <option value="-20.0131|57.5804|Royal Road, Grand Baie">Grand Baie (North)</option>
+                                <option value="-20.2742|57.3631|Coastal Road, Flic en Flac">Flic en Flac (West)</option>
+                                <option value="-20.3186|57.5261|Botanical Gardens St, Curepipe">Curepipe (Central)</option>
+                                <option value="-20.4081|57.7000|Mahebourg Waterfront, Grand Port">Mahebourg (South-East)</option>
+                                <option value="-20.1847|57.7258|Coastal Road, Belle Mare">Belle Mare (East)</option>
+                                <option value="-20.2639|57.4792|Victoria Avenue, Quatre Bornes">Quatre Bornes (Plaines Wilhems)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-zinc-300 mb-1">Exact Street / Landmark Drop-off Address</label>
+                        <input type="text" id="book-dropoff-address" required value="Royal Road, Grand Baie" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Sending Partner</label>
+                            <select id="book-partner-select" class="w-full px-3 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Delivery Fee (Rs)</label>
+                            <input type="number" id="book-amount" required min="50" step="25" value="250" class="w-full px-3 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs font-mono font-bold text-white focus:border-mkred-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Payment Status</label>
+                            <select id="book-payment-status" class="w-full px-3 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                                <option value="Paid">Paid (Settled)</option>
+                                <option value="Pending">Pending (COD)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Parcel Contents & Priority</label>
+                            <input type="text" id="book-desc" required value="Standard Box • Express (1.5 kg)" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-zinc-300 mb-1">Initial Dispatch Stage</label>
+                            <select id="book-initial-status" class="w-full px-3.5 py-2.5 bg-black border border-zinc-700 rounded-xl text-xs text-white focus:border-mkred-500 focus:outline-none">
+                                <option value="1">Picked Up at Hub</option>
+                                <option value="2">In Transit</option>
+                                <option value="3" selected>Out for Delivery (Triggers Auto-Notify)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button data-perm="createParcels" type="submit" class="w-full bg-mkred-600 hover:bg-mkred-500 text-white font-black py-3.5 px-5 rounded-xl text-sm shadow-lg shadow-mkred-600/25 transition flex items-center justify-center gap-2">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                        <span>Confirm Booking & Generate Tracking</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Right: Saved Customer Directory (6 Cols) -->
+            <div class="lg:col-span-6 bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 shadow-xl space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-4">
+                    <div>
+                        <h3 class="text-lg font-extrabold text-white flex items-center gap-2">
+                            <i data-lucide="users" class="w-5 h-5 text-sky-400"></i>
+                            <span>Customer Dispatch Directory</span>
+                        </h3>
+                        <p class="text-xs text-zinc-400">Protected by Privacy Shield. One-tap live map jump or WhatsApp status dispatch.</p>
+                    </div>
+                    <input type="text" id="customer-dir-filter" oninput="renderCustomerDirectory()" placeholder="Filter ID or locality..." class="px-3 py-2 bg-black border border-zinc-700 rounded-xl text-xs text-white placeholder-zinc-500 focus:border-sky-400 focus:outline-none">
+                </div>
+
+                <div id="customer-directory-list" class="space-y-3 max-h-[540px] overflow-y-auto pr-1"></div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 4: ANDROID AUTO IN-VEHICLE COCKPIT                    -->
+        <!-- ========================================================= -->
+        <section id="tab-androidauto" class="tab-panel hidden space-y-6">
+            <div class="bg-gradient-to-br from-obsidian-900 via-black to-obsidian-900 rounded-3xl p-6 sm:p-8 border-2 border-sky-500/40 shadow-2xl space-y-6">
+                <!-- Cockpit Top Header -->
+                <div class="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-5">
+                    <div class="flex items-center gap-4">
+                        <div class="w-14 h-14 rounded-full bg-black border-2 border-sky-400 overflow-hidden shrink-0">
+                            <img src="1000047701.jpg" alt="MK" class="w-full h-full object-cover scale-110" onerror="this.style.display='none'">
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-sky-500/20 text-sky-300 border border-sky-500/40 uppercase tracking-wider">Android Auto Head-Unit Mode</span>
+                                <span id="aa-parcel-id" class="font-mono text-sm font-black text-mkred-400">MK-2026-8841</span>
+                            </div>
+                            <h2 id="aa-destination-title" class="text-xl sm:text-2xl font-black text-white mt-1">Grand Baie Area (Street Redacted)</h2>
+                            <p id="aa-customer-info" class="text-xs sm:text-sm text-zinc-400 mt-0.5">Recipient: A**** R******** • +230 57** **12</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-4 bg-black px-5 py-3 rounded-2xl border border-zinc-800">
+                        <div class="text-center">
+                            <div class="text-[10px] uppercase text-zinc-500 font-bold">ETA</div>
+                            <div id="aa-eta" class="font-mono text-2xl font-black text-emerald-400">14 mins</div>
+                        </div>
+                        <div class="h-8 w-px bg-zinc-800"></div>
+                        <div class="text-center">
+                            <div class="text-[10px] uppercase text-zinc-500 font-bold">Target GPS</div>
+                            <div class="font-mono text-xs font-bold text-sky-400"><span id="aa-lat">-20.0131</span>, <span id="aa-lng">57.5804</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Oversized Glove-Friendly Driver Action Buttons -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <button data-perm="launchAndroidAuto" onclick="launchAndroidAuto()" class="bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-black py-6 px-6 rounded-2xl text-base sm:text-lg shadow-xl shadow-sky-600/25 flex flex-col items-center justify-center gap-2 transition">
+                        <i data-lucide="navigation" class="w-8 h-8"></i>
+                        <span>Launch Android Auto Maps</span>
+                        <span class="text-[11px] font-medium text-sky-100">Turn-by-Turn GPS Route</span>
+                    </button>
+
+                    <button data-perm="updateStatus" onclick="dispatchAndNotifyClient()" class="bg-[#25D366] hover:brightness-110 active:scale-[0.99] text-black font-black py-6 px-6 rounded-2xl text-base sm:text-lg shadow-xl shadow-emerald-500/20 flex flex-col items-center justify-center gap-2 transition">
+                        <i data-lucide="send" class="w-8 h-8"></i>
+                        <span>Auto-Notify Client Arrival</span>
+                        <span class="text-[11px] font-bold text-black/80">Sends Live GPS Link + PIN</span>
+                    </button>
+
+                    <button data-perm="updateStatus" onclick="markActiveParcelDelivered()" class="bg-mkred-600 hover:bg-mkred-500 active:scale-[0.99] text-white font-black py-6 px-6 rounded-2xl text-base sm:text-lg shadow-xl shadow-mkred-600/25 flex flex-col items-center justify-center gap-2 transition">
+                        <i data-lucide="check-circle" class="w-8 h-8"></i>
+                        <span>Mark Parcel Delivered</span>
+                        <span class="text-[11px] font-medium text-red-100">Completes Stop & Auto-Redacts</span>
+                    </button>
+                </div>
+
+                <!-- Deep-Link URL Copy & Stop Queue -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+                    <div class="lg:col-span-5 bg-black p-4 rounded-2xl border border-zinc-800 space-y-2.5">
+                        <label class="text-xs font-extrabold text-zinc-400 uppercase">Android Auto / Google Maps Intent URI</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="aa-deeplink-input" readonly class="w-full px-3 py-2 bg-obsidian-900 border border-zinc-700 rounded-xl font-mono text-[11px] text-sky-300">
+                            <button onclick="copyAndroidAutoUrl()" class="px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl text-xs font-bold shrink-0">Copy</button>
+                        </div>
+                        <button onclick="launchAndroidAuto('geo')" class="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 transition">
+                            Trigger Native Android <code class="text-sky-400">geo:</code> Head-Unit Intent
+                        </button>
+                    </div>
+
+                    <div class="lg:col-span-7 bg-black p-4 rounded-2xl border border-zinc-800 space-y-2.5">
+                        <div class="text-xs font-extrabold text-zinc-400 uppercase">Active Route Stop Queue</div>
+                        <div id="driver-stop-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 5: PERMISSIONS, OWNER ACCESS & PRIVACY SHIELD         -->
+        <!-- ========================================================= -->
+        <section id="tab-owner" class="tab-panel hidden space-y-6">
+            <!-- Owner Status & Role Preview Banner -->
+            <div class="bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-amber-500/40 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span id="owner-lock-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 uppercase">OWNER UNLOCKED</span>
+                        <span class="text-xs text-zinc-400">Default Owner PIN: <code class="text-amber-300 font-mono font-bold">2512</code></span>
+                    </div>
+                    <h2 class="text-lg sm:text-xl font-black text-white">Owner Command Center, Role Permissions & Privacy Control</h2>
+                    <p class="text-xs text-zinc-400">Configure whole-page inline editing, test role permissions, customize automated WhatsApp templates, and manage Customer Privacy.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <div class="flex items-center gap-2 bg-black px-3 py-2 rounded-xl border border-zinc-700">
+                        <span class="text-[11px] font-bold text-zinc-400">Preview Role:</span>
+                        <select id="role-preview-select" onchange="switchActiveRole(this.value)" class="bg-transparent text-xs font-extrabold text-white focus:outline-none">
+                            <option value="owner">Owner (Full Access)</option>
+                            <option value="driver">Driver</option>
+                            <option value="partner">Partner Merchant</option>
+                            <option value="customer">Customer (Public)</option>
+                        </select>
+                    </div>
+                    <button onclick="toggleWholePageEdit()" id="owner-tab-edit-btn" class="bg-mkred-600 hover:bg-mkred-500 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                        <span>Toggle Whole-Page Edit</span>
+                    </button>
+                    <button onclick="toggleOwnerLock()" id="owner-lock-toggle-btn" class="bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-amber-500/40 font-extrabold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                        <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                        <span>Lock Owner Mode</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Role-Based Permissions Matrix -->
+            <div class="bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 shadow-xl space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-extrabold text-white">Role-Based Access Control Matrix</h3>
+                        <p class="text-xs text-zinc-400">Toggle granular permissions for Driver, Partner, and Customer roles.</p>
+                    </div>
+                    <button onclick="resetPermissionsToDefault()" class="text-xs font-bold text-zinc-400 hover:text-white underline">Reset Defaults</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-zinc-800 text-[11px] uppercase text-zinc-400">
+                                <th class="py-3 px-3">Feature / Action Permission</th>
+                                <th class="py-3 px-3 text-center text-amber-400">Owner</th>
+                                <th class="py-3 px-3 text-center text-sky-400">Driver</th>
+                                <th class="py-3 px-3 text-center text-emerald-400">Partner</th>
+                                <th class="py-3 px-3 text-center text-zinc-300">Customer</th>
+                            </tr>
+                        </thead>
+                        <tbody id="permissions-matrix-body" class="divide-y divide-zinc-800/80 text-xs"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Customer Privacy & Data Protection Control Card -->
+            <div class="bg-obsidian-900 rounded-2xl p-5 sm:p-6 shadow-xl border border-emerald-500/40 space-y-5">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-zinc-800">
+                    <div class="flex items-center gap-3">
+                        <div class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
+                            <i data-lucide="shield-check" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-lg font-extrabold text-white">Customer Privacy & Data Protection</h3>
+                                <span id="owner-privacy-status-pill" class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 uppercase">SHIELD ACTIVE</span>
+                            </div>
+                            <p class="text-xs text-zinc-400 mt-0.5">Configure PII masking, ~420m map zone generalization, 4-digit customer tracking PIN gates, and completed delivery anonymization.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="openPrivacyAuditModal()" class="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs border border-zinc-700 transition flex items-center gap-1.5">
+                            <i data-lucide="file-search" class="w-3.5 h-3.5 text-sky-400"></i> Privacy Audit Report
+                        </button>
+                        <button onclick="purgeDeliveredCustomerPII()" class="bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-500/40 font-extrabold px-3.5 py-2 rounded-xl text-xs transition flex items-center gap-1.5">
+                            <i data-lucide="user-x" class="w-3.5 h-3.5"></i> Purge Delivered Customer PII
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div class="bg-black p-4 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-extrabold text-white">Mask Customer Names & Phone Numbers</div>
+                            <div class="text-[11px] text-zinc-400 mt-0.5">Redacts PII across UI cards (e.g. A****, +230 57** **12)</div>
+                        </div>
+                        <button type="button" id="priv-toggle-pii" onclick="togglePrivacyRule('maskPII')" class="w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center bg-emerald-500 justify-end">
+                            <span class="w-5 h-5 rounded-full bg-white shadow block"></span>
+                        </button>
+                    </div>
+
+                    <div class="bg-black p-4 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-extrabold text-white">Redact Street Address & Show Zone Radius</div>
+                            <div class="text-[11px] text-zinc-400 mt-0.5">Displays ~420m green privacy zone on map instead of doorstep pin</div>
+                        </div>
+                        <button type="button" id="priv-toggle-address" onclick="togglePrivacyRule('redactAddress')" class="w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center bg-emerald-500 justify-end">
+                            <span class="w-5 h-5 rounded-full bg-white shadow block"></span>
+                        </button>
+                    </div>
+
+                    <div class="bg-black p-4 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-extrabold text-white">Require 4-Digit Parcel PIN on Public Links</div>
+                            <div class="text-[11px] text-zinc-400 mt-0.5">Gates exact details on ?track=ID#live links behind 4-digit PIN</div>
+                        </div>
+                        <button type="button" id="priv-toggle-pin" onclick="togglePrivacyRule('requireParcelPin')" class="w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center bg-emerald-500 justify-end">
+                            <span class="w-5 h-5 rounded-full bg-white shadow block"></span>
+                        </button>
+                    </div>
+
+                    <div class="bg-black p-4 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-extrabold text-white">Hide COD / Payment Amounts (Rs) Publicly</div>
+                            <div class="text-[11px] text-zinc-400 mt-0.5">Protects parcel Rupee value in public Customer view</div>
+                        </div>
+                        <button type="button" id="priv-toggle-cod" onclick="togglePrivacyRule('hideCodPublic')" class="w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center bg-emerald-500 justify-end">
+                            <span class="w-5 h-5 rounded-full bg-white shadow block"></span>
+                        </button>
+                    </div>
+
+                    <div class="bg-black p-4 rounded-xl border border-zinc-800 flex items-center justify-between gap-3 md:col-span-2">
+                        <div>
+                            <div class="text-xs font-extrabold text-white">Auto-Redact Delivered Parcels</div>
+                            <div class="text-[11px] text-zinc-400 mt-0.5">Automatically shields recipient PII as soon as a parcel reaches "Delivered" status</div>
+                        </div>
+                        <button type="button" id="priv-toggle-autodelivered" onclick="togglePrivacyRule('autoRedactDelivered')" class="w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center bg-emerald-500 justify-end">
+                            <span class="w-5 h-5 rounded-full bg-white shadow block"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Auto-Dispatch Template & Owner Security / Backup -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Left: Auto-Dispatch WhatsApp Message Template (7 Cols) -->
+                <div class="lg:col-span-7 bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-base font-extrabold text-white flex items-center gap-2">
+                            <i data-lucide="message-square-code" class="w-5 h-5 text-[#25D366]"></i>
+                            <span>Automatic Client Dispatch Message Template</span>
+                        </h3>
+                        <label class="flex items-center gap-2 text-xs font-bold text-zinc-300 cursor-pointer">
+                            <input type="checkbox" id="setting-auto-open-wa" onchange="saveOwnerSettings()" class="rounded bg-black border-zinc-700 text-emerald-500 focus:ring-0">
+                            <span>Auto-Launch WhatsApp Tab</span>
+                        </label>
+                    </div>
+
+                    <textarea id="setting-dispatch-template" rows="6" class="w-full p-3.5 bg-black border border-zinc-700 rounded-xl text-xs font-mono text-zinc-200 leading-relaxed focus:border-emerald-500 focus:outline-none"></textarea>
+
+                    <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span class="text-zinc-400 font-bold">Placeholders:</span>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{customer}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{id}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-amber-300">{pin}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{partner}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{destination}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{eta}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{amount}</code>
+                        <code class="px-1.5 py-0.5 rounded bg-black border border-zinc-800 text-sky-400">{tracking_link}</code>
+                    </div>
+
+                    <div class="flex justify-end gap-2">
+                        <button onclick="resetDispatchTemplate()" class="px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold">Reset Template</button>
+                        <button onclick="saveOwnerSettings(true)" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold">Save Template</button>
+                    </div>
+                </div>
+
+                <!-- Right: Owner Security, Brand Links & Backup (5 Cols) -->
+                <div class="lg:col-span-5 bg-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 space-y-4">
+                    <h3 class="text-base font-extrabold text-white flex items-center gap-2">
+                        <i data-lucide="settings" class="w-5 h-5 text-amber-400"></i>
+                        <span>Owner PIN, Social Links & Backup</span>
+                    </h3>
+
+                    <div class="space-y-3 text-xs">
+                        <div>
+                            <label class="block font-bold text-zinc-400 mb-1">Owner Security PIN (4 Digits)</label>
+                            <input type="password" id="setting-owner-pin" maxlength="6" value="2512" class="w-full px-3.5 py-2 bg-black border border-zinc-700 rounded-xl font-mono text-white">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-zinc-400 mb-1">Dispatch Support WhatsApp (+230)</label>
+                            <input type="text" id="setting-wa-phone" value="+230 5800 1234" class="w-full px-3.5 py-2 bg-black border border-zinc-700 rounded-xl font-mono text-white">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-zinc-400 mb-1">TikTok Profile URL</label>
+                            <input type="url" id="setting-tiktok-url" value="https://www.tiktok.com/@mkdelivery" class="w-full px-3.5 py-2 bg-black border border-zinc-700 rounded-xl font-mono text-white">
+                        </div>
+                        <button onclick="saveOwnerSettings(true)" class="w-full bg-amber-500 hover:bg-amber-400 text-black font-black py-2.5 rounded-xl transition">
+                            Update Owner Settings
+                        </button>
+                    </div>
+
+                    <div class="pt-3 border-t border-zinc-800 grid grid-cols-2 gap-2">
+                        <button onclick="exportBackupJson()" class="bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5">
+                            <i data-lucide="download" class="w-3.5 h-3.5 text-sky-400"></i> Export JSON
+                        </button>
+                        <button onclick="factoryResetAll()" class="bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-500/40 font-extrabold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Factory Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TIKTOK & SOCIAL COMMUNITY SHOWCASE                        -->
+        <!-- ========================================================= -->
+        <section class="bg-gradient-to-r from-obsidian-900 via-black to-obsidian-900 rounded-2xl p-5 sm:p-6 border border-zinc-800 shadow-xl flex flex-col md:flex-row items-center justify-between gap-5">
+            <div class="flex items-center gap-4">
+                <div class="w-14 h-14 rounded-full bg-black border-2 border-mkred-500 overflow-hidden shrink-0">
+                    <img src="1000047701.jpg" alt="MK Delivery" class="w-full h-full object-cover scale-110" onerror="this.style.display='none'">
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-pink-500/20 text-pink-300 border border-pink-500/40 uppercase">Official Social Feed</span>
+                        <span id="social-tiktok-handle" class="font-mono text-xs font-bold text-zinc-300">@mkdelivery</span>
+                    </div>
+                    <h3 data-editable="tiktok_banner_title" class="text-base sm:text-lg font-extrabold text-white mt-0.5">Watch Daily Mauritius Deliveries & Behind-the-Scenes on TikTok</h3>
+                    <p data-editable="tiktok_banner_desc" class="text-xs text-zinc-400">Follow our fleet across Port Louis, Grand Baie, Ebene, and Flic en Flac.</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+                <a id="social-tiktok-btn" href="https://www.tiktok.com/@mkdelivery" target="_blank" rel="noopener noreferrer" class="flex-1 md:flex-initial bg-white hover:bg-zinc-200 text-black font-black px-5 py-3 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>
+                    <span>Open TikTok (@mkdelivery)</span>
+                </a>
+                <button onclick="openSupportWhatsApp()" class="flex-1 md:flex-initial bg-[#25D366] hover:brightness-110 text-black font-black px-5 py-3 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                    <i data-lucide="message-circle" class="w-4 h-4"></i>
+                    <span>WhatsApp Support</span>
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-black border-t border-zinc-900 py-6 px-4 sm:px-6 text-xs text-zinc-500">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-full border border-zinc-700 overflow-hidden">
+                    <img src="1000047701.jpg" alt="MK" class="w-full h-full object-cover scale-110" onerror="this.style.display='none'">
+                </div>
+                <span data-editable="footer_copyright">© 2026 MK Delivery Mauritius • Island-Wide Logistics, Partner Settlements & Live Telemetry</span>
+            </div>
+            <div class="flex items-center gap-4">
+                <a href="https://www.tiktok.com/@mkdelivery" target="_blank" rel="noopener noreferrer" class="hover:text-white transition">TikTok @mkdelivery</a>
+                <button onclick="openSupportWhatsApp()" class="hover:text-[#25D366] transition">WhatsApp Dispatch</button>
+                <button onclick="openPrivacyAuditModal()" class="hover:text-emerald-400 transition">Privacy Shield</button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ========================================================= -->
+    <!-- MODALS: AUTO-DISPATCH ALERT, OWNER PIN & PRIVACY AUDIT    -->
+    <!-- ========================================================= -->
+
+    <!-- Auto-Dispatch Client Notification Modal -->
+    <div id="auto-dispatch-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-obsidian-900 border border-[#25D366]/50 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-[#25D366]/20 border border-[#25D366]/40 text-[#25D366]">
+                        <i data-lucide="send" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-white text-base">Automatic Client Dispatch Alert Ready</h3>
+                        <p class="text-[11px] text-zinc-400">Live GPS Deep-Link & 4-Digit Private Tracking PIN Generated</p>
+                    </div>
+                </div>
+                <button onclick="closeAutoDispatchModal()" class="text-zinc-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-black rounded-xl p-3 border border-zinc-800 space-y-1.5">
+                <div class="text-[10px] font-bold uppercase text-zinc-500">Direct Client Live Tracking URL</div>
+                <div class="flex items-center gap-2">
+                    <input type="text" id="modal-dispatch-url" readonly class="w-full bg-obsidian-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-sky-400">
+                    <button onclick="copyModalDispatchUrl()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white shrink-0">Copy</button>
+                </div>
+            </div>
+
+            <div class="space-y-1.5">
+                <label class="text-[11px] font-bold text-zinc-400">Formatted WhatsApp Message (Editable before sending)</label>
+                <textarea id="modal-dispatch-message" rows="7" class="w-full p-3 bg-black border border-zinc-700 rounded-xl text-xs font-mono text-zinc-200 leading-relaxed focus:border-[#25D366] focus:outline-none"></textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+                <button onclick="copyModalDispatchMessage()" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white">Copy Message</button>
+                <button onclick="confirmSendModalWhatsApp()" class="px-5 py-2.5 rounded-xl bg-[#25D366] hover:brightness-110 text-black font-black text-xs flex items-center gap-1.5">
+                    <i data-lucide="external-link" class="w-4 h-4"></i> Open WhatsApp & Send Now
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Owner PIN Unlock Modal -->
+    <div id="owner-pin-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-obsidian-900 border border-amber-500/40 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-white text-base flex items-center gap-2">
+                    <i data-lucide="key" class="w-4 h-4 text-amber-400"></i>
+                    <span>Owner Access Verification</span>
+                </h3>
+                <button onclick="closeOwnerPinModal()" class="text-zinc-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-zinc-400">Enter Owner Security PIN to unlock full page editing, partner settlements, and privacy controls (Default: <code class="text-amber-300 font-mono">2512</code>).</p>
+            <form onsubmit="submitOwnerPin(event)" class="space-y-3">
+                <input type="password" id="owner-pin-input" required placeholder="Enter PIN" class="w-full px-4 py-3 bg-black border border-zinc-700 rounded-xl text-center font-mono text-lg tracking-widest text-white focus:border-amber-400 focus:outline-none">
+                <button type="submit" class="w-full bg-amber-500 hover:bg-amber-400 text-black font-black py-2.5 rounded-xl text-xs">Unlock Owner Access</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Customer Data & Privacy Audit Modal -->
+    <div id="privacy-audit-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-obsidian-900 border border-zinc-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
+                        <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-white text-base">Customer Data & Privacy Audit Report</h3>
+                        <p class="text-[11px] text-zinc-400">Mauritius Data Protection Compliance • Live PII Exposure & Retention Status</p>
+                    </div>
+                </div>
+                <button onclick="closePrivacyAuditModal()" class="text-zinc-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="privacy-audit-body" class="space-y-3 max-h-[60vh] overflow-y-auto pr-1 text-xs"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-800">
+                <button onclick="purgeDeliveredCustomerPII(); renderPrivacyAuditBody();" class="bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-500/40 font-extrabold px-4 py-2 rounded-xl text-xs transition flex items-center gap-1.5">
+                    <i data-lucide="user-x" class="w-3.5 h-3.5"></i> Purge Delivered PII Now
+                </button>
+                <button onclick="closePrivacyAuditModal()" class="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-4 py-2 rounded-xl text-xs">Close Report</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating WhatsApp Support Button -->
+    <button onclick="openSupportWhatsApp()" aria-label="Chat with MK Delivery on WhatsApp" class="fixed bottom-5 right-5 z-40 bg-[#25D366] hover:bg-[#20bd5a] text-black p-4 rounded-full shadow-2xl border-2 border-black flex items-center gap-2 font-black text-xs transition-transform hover:scale-105">
+        <i data-lucide="message-circle" class="w-5 h-5"></i>
+        <span class="hidden sm:inline">WhatsApp MK</span>
+    </button>
+
+    <!-- ========================================================= -->
+    <!-- COMPLETE APPLICATION JAVASCRIPT                           -->
+    <!-- ========================================================= -->
+    <script>
+        const STORAGE_KEY = "mk_delivery_mauritius_final_v1";
+
+        const STATUS_STEPS = [
+            "Order Placed",
+            "Picked Up",
+            "In Transit",
+            "Out for Delivery",
+            "Delivered"
+        ];
+
+        const DEFAULT_DISPATCH_TEMPLATE = `Hello {customer}! 🚚✨\n\nGood news! Your *MK Delivery* parcel (*{id}*) from *{partner}* has just been *DISPATCHED* and is now *Out for Delivery*!\n\n🔐 *Private Tracking PIN:* {pin}\n📍 *Destination:* {destination}\n⏱️ *Estimated Arrival:* {eta}\n💰 *Parcel Fee:* Rs {amount}\n\n🛰️ *Track Live GPS Location:*\n{tracking_link}\n\nThank you for choosing MK Delivery Mauritius!`;
+
+        const DEFAULT_SETTINGS = {
+            ownerPin: "2512",
+            waPhoneDisplay: "+230 5800 1234",
+            waPhoneClean: "23058001234",
+            tiktokHandle: "@mkdelivery",
+            tiktokUrl: "https://www.tiktok.com/@mkdelivery",
+            autoOpenWhatsAppOnDispatch: false,
+            dispatchMessageTemplate: DEFAULT_DISPATCH_TEMPLATE
+        };
+
+        const DEFAULT_PRIVACY_SETTINGS = {
+            shieldEnabled: true,
+            maskPII: true,
+            redactAddress: true,
+            requireParcelPin: true,
+            hideCodPublic: true,
+            autoRedactDelivered: true
+        };
+
+        const PERMISSION_DEFS = [
+            { key: "editPageContent", label: "Edit Whole-Page Content & Branding" },
+            { key: "createParcels", label: "Create & Book New Parcels" },
+            { key: "editParcels", label: "Edit / Delete Parcels & Fee Amounts" },
+            { key: "updateStatus", label: "Advance Delivery Stage & Auto-Notify Client" },
+            { key: "launchAndroidAuto", label: "Launch Android Auto Navigation" },
+            { key: "managePartners", label: "Manage Partner Profiles & Ledgers" },
+            { key: "togglePayments", label: "Toggle Partner Settlement (Paid / Pending)" },
+            { key: "sendWhatsApp", label: "Send WhatsApp Alerts & Statements" },
+            { key: "togglePrivacyShield", label: "Toggle Privacy Shield & Unmask Customer PII" }
+        ];
+
+        const DEFAULT_PERMISSIONS = {
+            owner: { editPageContent: true, createParcels: true, editParcels: true, updateStatus: true, launchAndroidAuto: true, managePartners: true, togglePayments: true, sendWhatsApp: true, togglePrivacyShield: true },
+            driver: { editPageContent: false, createParcels: false, editParcels: false, updateStatus: true, launchAndroidAuto: true, managePartners: false, togglePayments: false, sendWhatsApp: true, togglePrivacyShield: false },
+            partner: { editPageContent: false, createParcels: true, editParcels: false, updateStatus: false, launchAndroidAuto: false, managePartners: true, togglePayments: false, sendWhatsApp: true, togglePrivacyShield: false },
+            customer: { editPageContent: false, createParcels: false, editParcels: false, updateStatus: false, launchAndroidAuto: false, managePartners: false, togglePayments: false, sendWhatsApp: false, togglePrivacyShield: false }
+        };
+
+        const DEFAULT_PARTNERS = [
+            {
+                id: "PRT-01",
+                name: "MK Creation",
+                contactPerson: "Kevish M.",
+                phone: "+230 5788 1020",
+                defaultHub: "Caudan Waterfront Hub, Port Louis",
+                category: "Electronics & Custom Gifts"
+            },
+            {
+                id: "PRT-02",
+                name: "Kreol Craft Studio",
+                contactPerson: "Camille V.",
+                phone: "+230 5902 4411",
+                defaultHub: "Bagatelle Mall Logistics Point, Moka",
+                category: "Apparel & Island Boutique"
+            },
+            {
+                id: "PRT-03",
+                name: "Island Tropics Corporate",
+                contactPerson: "Jean-Luc K.",
+                phone: "+230 5421 7790",
+                defaultHub: "Ebene Cybercity Tower 1",
+                category: "Corporate & Legal Express"
+            }
+        ];
+
+        const DEFAULT_SHIPMENTS = [
+            {
+                id: "MK-2026-8841",
+                parcelPin: "4829",
+                partnerId: "PRT-01",
+                dateSent: "2026-12-04",
+                amountRs: 250,
+                paymentStatus: "Paid",
+                customerName: "Aarav Ramgoolam",
+                phone: "+230 5789 4412",
+                pickup: "Caudan Waterfront Hub, Port Louis",
+                pickupCoords: [-20.1609, 57.5012],
+                dropoff: "Royal Road, Grand Baie (Near La Croisette)",
+                dropoffCoords: [-20.0131, 57.5804],
+                description: "Electronics Box • Priority Express (2.4 kg)",
+                statusIndex: 3,
+                driver: "Kevish Jugnauth • Van 4092 NV 24",
+                etaMinutes: 14,
+                speedKmh: 56,
+                progress: 0.68,
+                timestamps: [
+                    "09:15 AM - Order Confirmed at Port Louis Hub",
+                    "10:05 AM - Parcel Scanned & Picked Up",
+                    "10:42 AM - In Transit via M2 Motorway North",
+                    "11:18 AM - Out for Delivery near Grand Baie",
+                    "Pending Drop-off Signature"
+                ]
+            },
+            {
+                id: "MK-2026-8790",
+                parcelPin: "7310",
+                partnerId: "PRT-01",
+                dateSent: "2026-12-02",
+                amountRs: 300,
+                paymentStatus: "Paid",
+                customerName: "Nadia Soobramanien",
+                phone: "+230 5711 8820",
+                pickup: "Caudan Waterfront Hub, Port Louis",
+                pickupCoords: [-20.1609, 57.5012],
+                dropoff: "Mahebourg Waterfront, Grand Port",
+                dropoffCoords: [-20.4081, 57.7000],
+                description: "Smartwatch & Accessories Pack (0.8 kg)",
+                statusIndex: 4,
+                driver: "Kevish Jugnauth • Van 4092 NV 24",
+                etaMinutes: 0,
+                speedKmh: 0,
+                progress: 1.0,
+                timestamps: [
+                    "08:30 AM - Order Confirmed",
+                    "09:10 AM - Picked Up at Hub",
+                    "10:15 AM - In Transit Southbound",
+                    "10:55 AM - Out for Delivery",
+                    "11:10 AM - Delivered to Recipient"
+                ]
+            },
+            {
+                id: "MK-2026-8914",
+                parcelPin: "9054",
+                partnerId: "PRT-01",
+                dateSent: "2026-12-04",
+                amountRs: 200,
+                paymentStatus: "Pending",
+                customerName: "Dylan Chummun",
+                phone: "+230 5833 1904",
+                pickup: "Caudan Waterfront Hub, Port Louis",
+                pickupCoords: [-20.1609, 57.5012],
+                dropoff: "Victoria Avenue, Quatre Bornes",
+                dropoffCoords: [-20.2639, 57.4792],
+                description: "Custom Engraved Gift Set (1.5 kg)",
+                statusIndex: 2,
+                driver: "Ashwin Ramkissoon • Van 7721 NV 25",
+                etaMinutes: 19,
+                speedKmh: 45,
+                progress: 0.45,
+                timestamps: [
+                    "10:15 AM - Order Confirmed",
+                    "10:40 AM - Picked Up",
+                    "11:05 AM - In Transit via M1",
+                    "Estimated 11:40 AM",
+                    "Pending Delivery"
+                ]
+            },
+            {
+                id: "MK-2026-9012",
+                parcelPin: "6183",
+                partnerId: "PRT-02",
+                dateSent: "2026-12-04",
+                amountRs: 350,
+                paymentStatus: "Pending",
+                customerName: "Camille Desvaux",
+                phone: "+230 5912 3308",
+                pickup: "Bagatelle Mall Logistics Point, Moka",
+                pickupCoords: [-20.2244, 57.4969],
+                dropoff: "Coastal Road, Flic en Flac (Wolmar)",
+                dropoffCoords: [-20.2742, 57.3631],
+                description: "Boutique Apparel & Gift • Same-Day (1.1 kg)",
+                statusIndex: 2,
+                driver: "Ridwaan Peerally • Bike 8812 JL 23",
+                etaMinutes: 24,
+                speedKmh: 48,
+                progress: 0.42,
+                timestamps: [
+                    "10:00 AM - Order Placed Online",
+                    "10:35 AM - Picked Up at Bagatelle Hub",
+                    "11:05 AM - In Transit via Bambous Highway",
+                    "Estimated 11:45 AM",
+                    "Pending Delivery"
+                ]
+            },
+            {
+                id: "MK-2026-9105",
+                parcelPin: "3492",
+                partnerId: "PRT-03",
+                dateSent: "2026-12-04",
+                amountRs: 175,
+                paymentStatus: "Paid",
+                customerName: "Jean-Luc Koenig",
+                phone: "+230 5422 9011",
+                pickup: "Ebene Cybercity Tower 1",
+                pickupCoords: [-20.2449, 57.4917],
+                dropoff: "Botanical Gardens Street, Curepipe",
+                dropoffCoords: [-20.3186, 57.5261],
+                description: "Legal Documents Envelope • Express (0.5 kg)",
+                statusIndex: 3,
+                driver: "Steeve Wong • Van 1120 AG 25",
+                etaMinutes: 9,
+                speedKmh: 44,
+                progress: 0.78,
+                timestamps: [
+                    "10:30 AM - Dispatched from Ebene",
+                    "10:45 AM - Courier Picked Up",
+                    "11:02 AM - Passing Phoenix Roundabout",
+                    "11:20 AM - Approaching Curepipe Center",
+                    "Pending Recipient Verification"
+                ]
+            }
+        ];
+
+        // Application State
+        let appSettings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+        let privacySettings = JSON.parse(JSON.stringify(DEFAULT_PRIVACY_SETTINGS));
+        let rolePermissions = JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS));
+        let editableTexts = {};
+        let partners = JSON.parse(JSON.stringify(DEFAULT_PARTNERS));
+        let shipments = JSON.parse(JSON.stringify(DEFAULT_SHIPMENTS));
+        let dispatchLogs = [];
+
+        let activeParcelId = "MK-2026-8841";
+        let selectedPartnerId = "PRT-01";
+        let isOwnerUnlocked = true;
+        let activeRole = "owner";
+        let isPageEditMode = false;
+        let isPublicLinkSession = false;
+        let verifiedParcelPins = {};
+        let modalDispatchParcelId = null;
+
+        // Map & Simulation Variables
+        let map = null;
+        let pickupMarker = null;
+        let dropoffMarker = null;
+        let vehicleMarker = null;
+        let routeLine = null;
+        let privacyZoneCircle = null;
+        let isSimRunning = true;
+        let simTimer = null;
+
+        // =========================================================
+        // PERSISTENCE & INITIALIZATION
+        // =========================================================
+        function loadPersistedState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed.appSettings) appSettings = { ...DEFAULT_SETTINGS, ...parsed.appSettings };
+                if (parsed.privacySettings) privacySettings = { ...DEFAULT_PRIVACY_SETTINGS, ...parsed.privacySettings };
+                if (parsed.rolePermissions) rolePermissions = { ...DEFAULT_PERMISSIONS, ...parsed.rolePermissions };
+                if (parsed.editableTexts) editableTexts = parsed.editableTexts;
+                if (Array.isArray(parsed.partners) && parsed.partners.length) partners = parsed.partners;
+                if (Array.isArray(parsed.shipments) && parsed.shipments.length) shipments = parsed.shipments;
+                if (Array.isArray(parsed.dispatchLogs)) dispatchLogs = parsed.dispatchLogs;
+                if (typeof parsed.isOwnerUnlocked === "boolean") isOwnerUnlocked = parsed.isOwnerUnlocked;
+                if (parsed.activeRole) activeRole = parsed.activeRole;
+            } catch (e) {
+                console.warn("State load skipped:", e);
+            }
+        }
+
+        function savePersistedState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    appSettings,
+                    privacySettings,
+                    rolePermissions,
+                    editableTexts,
+                    partners,
+                    shipments,
+                    dispatchLogs,
+                    isOwnerUnlocked,
+                    activeRole
+                }));
+            } catch (e) {
+                console.warn("State save skipped:", e);
+            }
+        }
+
+        function checkDeepLinkTrackParam() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const track = params.get("track");
+                if (track) {
+                    const cleanId = track.trim().toUpperCase();
+                    const found = shipments.find(s => s.id === cleanId);
+                    if (found) {
+                        activeParcelId = found.id;
+                        isPublicLinkSession = true;
+                        document.getElementById("client-live-view-banner").classList.remove("hidden");
+                        document.getElementById("client-banner-id").textContent = found.id;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function exitPublicClientLinkMode() {
+            isPublicLinkSession = false;
+            document.getElementById("client-live-view-banner").classList.add("hidden");
+            try {
+                const cleanUrl = window.location.href.split("?")[0].split("#")[0];
+                window.history.replaceState({}, document.title, cleanUrl);
+            } catch (e) {}
+            updateMapForParcel(getActiveParcel(), true);
+            renderAll();
+        }
+
+        // =========================================================
+        // UTILITY & CLIPBOARD HELPERS
+        // =========================================================
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toast-container");
+            const toast = document.createElement("div");
+            const colors = {
+                success: "bg-emerald-950/95 border-emerald-500/60 text-emerald-200",
+                error: "bg-rose-950/95 border-rose-500/60 text-rose-200",
+                info: "bg-obsidian-900/95 border-zinc-700 text-zinc-100"
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs font-bold flex items-center justify-between gap-3 transition-all ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = "0";
+                setTimeout(() => toast.remove(), 250);
+            }, 3400);
+        }
+
+        function copyTextSafe(text, successMsg = "Copied to clipboard!") {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand("copy");
+                showToast(successMsg, "success");
+            } catch (e) {
+                showToast("Could not copy automatically.", "error");
+            }
+            document.body.removeChild(ta);
+        }
+
+        function sanitizePhone(phone) {
+            const digits = (phone || "").replace(/\D/g, "");
+            return digits.startsWith("230") ? digits : "230" + digits;
+        }
+
+        function getActiveParcel() {
+            return shipments.find(s => s.id === activeParcelId) || shipments[0];
+        }
+
+        function buildClientDirectTrackUrl(parcelId) {
+            const baseUrl = window.location.href.split("?")[0].split("#")[0];
+            return `${baseUrl}?track=${encodeURIComponent(parcelId)}#live`;
+        }
+
+        function buildAndroidAutoUrl(lat, lng, label) {
+            return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+        }
+
+        // =========================================================
+        // CUSTOMER PRIVACY & DATA PROTECTION ENGINE
+        // =========================================================
+        function isParcelPinRequiredAndLocked(parcel) {
+            if (!parcel) return false;
+            const inPublicContext = isPublicLinkSession || activeRole === "customer";
+            if (!inPublicContext) return false;
+            if (!privacySettings.requireParcelPin) return false;
+            return !verifiedParcelPins[parcel.id];
+        }
+
+        function shouldMaskParcelPII(parcel) {
+            if (!parcel) return false;
+            if (parcel.piiPurged) return true;
+            if (isParcelPinRequiredAndLocked(parcel)) return true;
+            if (privacySettings.autoRedactDelivered && parcel.statusIndex === 4) return true;
+            return Boolean(privacySettings.shieldEnabled && privacySettings.maskPII);
+        }
+
+        function shouldRedactParcelAddress(parcel) {
+            if (!parcel) return false;
+            if (parcel.piiPurged) return true;
+            if (isParcelPinRequiredAndLocked(parcel)) return true;
+            if (privacySettings.autoRedactDelivered && parcel.statusIndex === 4) return true;
+            if (isPublicLinkSession || activeRole === "customer") return Boolean(privacySettings.redactAddress);
+            return Boolean(privacySettings.shieldEnabled && privacySettings.redactAddress);
+        }
+
+        function maskCustomerName(name, parcel) {
+            if (!name) return "Customer";
+            if (parcel && parcel.piiPurged) return "Anonymized Customer";
+            if (!shouldMaskParcelPII(parcel)) return name;
+            return name.split(" ").map(part => {
+                if (part.length <= 1) return part;
+                return part[0] + "*".repeat(Math.min(part.length - 1, 7));
+            }).join(" ");
+        }
+
+        function maskPhoneNumber(phone, parcel) {
+            if (!phone) return "";
+            if (parcel && parcel.piiPurged) return "+230 **** ****";
+            if (!shouldMaskParcelPII(parcel)) return phone;
+            const digits = phone.replace(/\D/g, "");
+            if (digits.length >= 11 && digits.startsWith("230")) {
+                return `+230 ${digits.slice(3, 5)}** **${digits.slice(-2)}`;
+            }
+            return phone.replace(/\d(?=\d{2})/g, "*");
+        }
+
+        function maskDeliveryAddress(address, parcel) {
+            if (!address) return "";
+            if (parcel && parcel.piiPurged) return "Mauritius Region (Address Purged)";
+            if (!shouldRedactParcelAddress(parcel)) return address;
+            const clean = address.replace(/\(.*?\)/g, "").trim();
+            const parts = clean.split(",").map(s => s.trim()).filter(Boolean);
+            const locality = parts.length > 1 ? parts[parts.length - 1] : parts[0];
+            return `${locality} Area (Street Redacted)`;
+        }
+
+        function formatParcelFeeDisplay(parcel) {
+            const hideCod = privacySettings.hideCodPublic && (isPublicLinkSession || activeRole === "customer") && !verifiedParcelPins[parcel.id];
+            if (hideCod) return "Rs ••• • Protected";
+            return `Rs ${parcel.amountRs} • ${parcel.paymentStatus}`;
+        }
+
+        function getGeneralizedCoords(coords, seedStr) {
+            let hash = 0;
+            for (let i = 0; i < seedStr.length; i++) {
+                hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
+                hash |= 0;
+            }
+            const latOffset = ((hash % 100) / 100) * 0.0022;
+            const lngOffset = (((hash >> 4) % 100) / 100) * 0.0022;
+            return [coords[0] + latOffset, coords[1] + lngOffset];
+        }
+
+        function togglePrivacyShield() {
+            if (!guardPermission("togglePrivacyShield", "toggle Customer Privacy Shield")) return;
+            privacySettings.shieldEnabled = !privacySettings.shieldEnabled;
+            savePersistedState();
+            updateMapForParcel(getActiveParcel(), false);
+            renderAll();
+            showToast(
+                privacySettings.shieldEnabled ? "Privacy Shield ENABLED — Customer PII Masked" : "Privacy Shield OFF — Full Customer PII Visible",
+                privacySettings.shieldEnabled ? "success" : "info"
+            );
+        }
+
+        function togglePrivacyRule(ruleKey) {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            privacySettings[ruleKey] = !privacySettings[ruleKey];
+            savePersistedState();
+            updateMapForParcel(getActiveParcel(), false);
+            renderAll();
+            showToast("Privacy policy updated.", "info");
+        }
+
+        function submitParcelPinGate(e) {
+            e.preventDefault();
+            const p = getActiveParcel();
+            const entered = document.getElementById("parcel-pin-gate-input").value.trim();
+            if (entered === (p.parcelPin || "4829")) {
+                verifiedParcelPins[p.id] = true;
+                document.getElementById("parcel-pin-gate-input").value = "";
+                updateMapForParcel(p, true);
+                renderAll();
+                showToast(`Parcel ${p.id} PIN verified! Exact address & recipient unlocked.`, "success");
+            } else {
+                showToast("Invalid 4-digit PIN. Please check your WhatsApp dispatch alert.", "error");
+            }
+        }
+
+        function purgeDeliveredCustomerPII() {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            let count = 0;
+            shipments.forEach(s => {
+                if (s.statusIndex === 4 && !s.piiPurged) {
+                    s.piiPurged = true;
+                    s.customerName = "Anonymized Customer";
+                    s.phone = "+230 0000 0000";
+                    s.dropoff = maskDeliveryAddress(s.dropoff, { piiPurged: false });
+                    count++;
+                }
+            });
+            savePersistedState();
+            renderAll();
+            showToast(count > 0 ? `Anonymized customer PII on ${count} delivered parcel(s). Rs totals preserved.` : "All delivered parcels are already anonymized.", "success");
+        }
+
+        function openPrivacyAuditModal() {
+            renderPrivacyAuditBody();
+            document.getElementById("privacy-audit-modal").classList.remove("hidden");
+            lucide.createIcons();
+        }
+
+        function closePrivacyAuditModal() {
+            document.getElementById("privacy-audit-modal").classList.add("hidden");
+        }
+
+        function renderPrivacyAuditBody() {
+            const body = document.getElementById("privacy-audit-body");
+            if (!body) return;
+            const total = shipments.length;
+            const delivered = shipments.filter(s => s.statusIndex === 4).length;
+            const purged = shipments.filter(s => s.piiPurged).length;
+            body.innerHTML = `
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="bg-black p-3 rounded-xl border border-zinc-800">
+                        <div class="text-[10px] uppercase text-zinc-500 font-bold">Total Shipments</div>
+                        <div class="font-mono text-lg font-black text-white mt-0.5">${total}</div>
+                    </div>
+                    <div class="bg-black p-3 rounded-xl border border-zinc-800">
+                        <div class="text-[10px] uppercase text-zinc-500 font-bold">Delivered / Shielded</div>
+                        <div class="font-mono text-lg font-black text-emerald-400 mt-0.5">${delivered}</div>
+                    </div>
+                    <div class="bg-black p-3 rounded-xl border border-zinc-800">
+                        <div class="text-[10px] uppercase text-zinc-500 font-bold">Permanently Purged</div>
+                        <div class="font-mono text-lg font-black text-sky-400 mt-0.5">${purged}</div>
+                    </div>
+                </div>
+                <div class="bg-black rounded-xl border border-zinc-800 divide-y divide-zinc-800/80">
+                    ${shipments.map(s => `
+                        <div class="p-3 flex items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono font-bold text-mkred-400">${s.id}</span>
+                                    <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-amber-300">PIN: ${s.parcelPin || "4829"}</span>
+                                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold ${s.piiPurged ? "bg-sky-500/20 text-sky-300" : (shouldMaskParcelPII(s) ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300")}">
+                                        ${s.piiPurged ? "Purged" : (shouldMaskParcelPII(s) ? "Shielded" : "Visible")}
+                                    </span>
+                                </div>
+                                <div class="text-zinc-300 mt-1">${maskCustomerName(s.customerName, s)} • <span class="font-mono text-zinc-400">${maskPhoneNumber(s.phone, s)}</span></div>
+                                <div class="text-[11px] text-zinc-500">${maskDeliveryAddress(s.dropoff, s)}</div>
+                            </div>
+                            <div class="font-mono font-bold text-white shrink-0">Rs ${s.amountRs}</div>
+                        </div>
+                    `).join("")}
+                </div>
+            `;
+        }
+
+        // =========================================================
+        // OWNER ACCESS, INLINE EDITING & ROLE PERMISSIONS
+        // =========================================================
+        function hasPermission(permKey) {
+            if (activeRole === "owner" && isOwnerUnlocked) return true;
+            const roleSet = rolePermissions[activeRole] || rolePermissions.customer;
+            return Boolean(roleSet[permKey]);
+        }
+
+        function guardPermission(permKey, actionLabel = "perform this action") {
+            if (hasPermission(permKey)) return true;
+            showToast(`Access Restricted for Role "${activeRole.toUpperCase()}" to ${actionLabel}.`, "error");
+            return false;
+        }
+
+        function openOwnerPinModal() {
+            if (isOwnerUnlocked && activeRole === "owner") {
+                switchTab("owner");
+                return;
+            }
+            document.getElementById("owner-pin-modal").classList.remove("hidden");
+            document.getElementById("owner-pin-input").focus();
+        }
+
+        function closeOwnerPinModal() {
+            document.getElementById("owner-pin-modal").classList.add("hidden");
+        }
+
+        function submitOwnerPin(e) {
+            e.preventDefault();
+            const entered = document.getElementById("owner-pin-input").value.trim();
+            if (entered === appSettings.ownerPin) {
+                isOwnerUnlocked = true;
+                activeRole = "owner";
+                document.getElementById("owner-pin-input").value = "";
+                closeOwnerPinModal();
+                savePersistedState();
+                renderAll();
+                showToast("Owner Mode Unlocked! Full controls enabled.", "success");
+            } else {
+                showToast("Incorrect Owner PIN (Default is 2512).", "error");
+            }
+        }
+
+        function toggleOwnerLock() {
+            if (isOwnerUnlocked) {
+                isOwnerUnlocked = false;
+                activeRole = "driver";
+                toggleWholePageEdit(false);
+                savePersistedState();
+                renderAll();
+                showToast("Owner Mode Locked. Switched to Driver Role.", "info");
+            } else {
+                openOwnerPinModal();
+            }
+        }
+
+        function switchActiveRole(newRole) {
+            if (newRole === "owner" && !isOwnerUnlocked) {
+                openOwnerPinModal();
+                return;
+            }
+            activeRole = newRole;
+            if (newRole !== "owner") toggleWholePageEdit(false);
+            savePersistedState();
+            updateMapForParcel(getActiveParcel(), false);
+            renderAll();
+            showToast(`Active Role Preview: ${newRole.toUpperCase()}`, "info");
+        }
+
+        function toggleWholePageEdit(forceState = null) {
+            if (!guardPermission("editPageContent", "edit whole-page content")) return;
+            isPageEditMode = forceState !== null ? forceState : !isPageEditMode;
+            const banner = document.getElementById("edit-mode-banner");
+            const editables = document.querySelectorAll("[data-editable]");
+
+            if (isPageEditMode) {
+                document.body.classList.add("page-edit-active");
+                banner.classList.remove("hidden");
+                editables.forEach(el => el.setAttribute("contenteditable", "true"));
+                showToast("Inline Edit Mode ON — Click any outlined text to edit.", "info");
+            } else {
+                document.body.classList.remove("page-edit-active");
+                banner.classList.add("hidden");
+                editables.forEach(el => el.removeAttribute("contenteditable"));
+                saveInlineEdits(false);
+            }
+        }
+
+        function saveInlineEdits(notify = true) {
+            document.querySelectorAll("[data-editable]").forEach(el => {
+                const key = el.getAttribute("data-editable");
+                if (key) editableTexts[key] = el.innerHTML;
+            });
+            savePersistedState();
+            if (notify) showToast("All page text edits saved!", "success");
+        }
+
+        function applyPersistedInlineTexts() {
+            Object.keys(editableTexts).forEach(key => {
+                const el = document.querySelector(`[data-editable="${key}"]`);
+                if (el && editableTexts[key]) el.innerHTML = editableTexts[key];
+            });
+        }
+
+        function toggleRolePermission(role, permKey) {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            rolePermissions[role][permKey] = !rolePermissions[role][permKey];
+            savePersistedState();
+            renderAll();
+        }
+
+        function resetPermissionsToDefault() {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            rolePermissions = JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS));
+            savePersistedState();
+            renderAll();
+            showToast("Permissions restored to default.", "info");
+        }
+
+        function saveOwnerSettings(notify = false) {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            const pinVal = document.getElementById("setting-owner-pin").value.trim();
+            if (pinVal.length >= 4) appSettings.ownerPin = pinVal;
+
+            const waVal = document.getElementById("setting-wa-phone").value.trim();
+            if (waVal) {
+                appSettings.waPhoneDisplay = waVal;
+                appSettings.waPhoneClean = sanitizePhone(waVal);
+            }
+
+            const ttVal = document.getElementById("setting-tiktok-url").value.trim();
+            if (ttVal) {
+                appSettings.tiktokUrl = ttVal;
+                const handleMatch = ttVal.match(/@[\w.]+/);
+                if (handleMatch) appSettings.tiktokHandle = handleMatch[0];
+            }
+
+            appSettings.autoOpenWhatsAppOnDispatch = document.getElementById("setting-auto-open-wa").checked;
+            appSettings.dispatchMessageTemplate = document.getElementById("setting-dispatch-template").value;
+
+            savePersistedState();
+            syncBrandLinks();
+            if (notify) showToast("Owner settings & template saved!", "success");
+        }
+
+        function resetDispatchTemplate() {
+            appSettings.dispatchMessageTemplate = DEFAULT_DISPATCH_TEMPLATE;
+            document.getElementById("setting-dispatch-template").value = DEFAULT_DISPATCH_TEMPLATE;
+            savePersistedState();
+            showToast("Dispatch message template reset.", "info");
+        }
+
+        function exportBackupJson() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ appSettings, privacySettings, partners, shipments, dispatchLogs }, null, 2));
+            const a = document.createElement("a");
+            a.setAttribute("href", dataStr);
+            a.setAttribute("download", `mk-delivery-backup-${new Date().toISOString().slice(0, 10)}.json`);
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast("Backup JSON downloaded!", "success");
+        }
+
+        function factoryResetAll() {
+            if (!isOwnerUnlocked) return openOwnerPinModal();
+            localStorage.removeItem(STORAGE_KEY);
+            location.reload();
+        }
+
+        // =========================================================
+        // AUTOMATIC CLIENT DISPATCH & WHATSAPP INTEGRATION
+        // =========================================================
+        function formatClientDispatchMessage(parcel) {
+            const partner = partners.find(pt => pt.id === parcel.partnerId);
+            const trackingUrl = buildClientDirectTrackUrl(parcel.id);
+            const tpl = appSettings.dispatchMessageTemplate || DEFAULT_DISPATCH_TEMPLATE;
+            return tpl
+                .replace(/\{customer\}/g, parcel.customerName)
+                .replace(/\{id\}/g, parcel.id)
+                .replace(/\{pin\}/g, parcel.parcelPin || "4829")
+                .replace(/\{partner\}/g, partner ? partner.name : "MK Delivery Merchant")
+                .replace(/\{destination\}/g, parcel.dropoff)
+                .replace(/\{eta\}/g, parcel.statusIndex === 4 ? "Arrived" : `${parcel.etaMinutes} mins`)
+                .replace(/\{amount\}/g, (Number(parcel.amountRs) || 0).toLocaleString())
+                .replace(/\{tracking_link\}/g, trackingUrl);
+        }
+
+        function dispatchAndNotifyClient(parcelId = null, autoTriggered = false) {
+            if (!guardPermission("updateStatus", "dispatch & notify client")) return;
+            const p = parcelId ? shipments.find(s => s.id === parcelId) : getActiveParcel();
+            if (!p) return;
+
+            if (p.statusIndex < 3) {
+                p.statusIndex = 3;
+                const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                p.timestamps[3] = `${nowTime} - Out for Delivery (Auto-Notified Client)`;
+            }
+
+            const trackingUrl = buildClientDirectTrackUrl(p.id);
+            const msg = formatClientDispatchMessage(p);
+
+            dispatchLogs.unshift({
+                id: "LOG-" + Date.now(),
+                timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                parcelId: p.id,
+                customerName: p.customerName,
+                phone: p.phone,
+                trackingUrl,
+                channel: autoTriggered ? "Auto-Stage Trigger" : "Manual Dispatch Alert"
+            });
+            if (dispatchLogs.length > 25) dispatchLogs.pop();
+
+            savePersistedState();
+            renderAll();
+
+            modalDispatchParcelId = p.id;
+            document.getElementById("modal-dispatch-url").value = trackingUrl;
+            document.getElementById("modal-dispatch-message").value = msg;
+            document.getElementById("auto-dispatch-modal").classList.remove("hidden");
+            lucide.createIcons();
+
+            if (appSettings.autoOpenWhatsAppOnDispatch) {
+                window.open(`https://wa.me/${sanitizePhone(p.phone)}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+            }
+        }
+
+        function closeAutoDispatchModal() {
+            document.getElementById("auto-dispatch-modal").classList.add("hidden");
+        }
+
+        function copyModalDispatchUrl() {
+            copyTextSafe(document.getElementById("modal-dispatch-url").value, "Live tracking URL copied!");
+        }
+
+        function copyModalDispatchMessage() {
+            copyTextSafe(document.getElementById("modal-dispatch-message").value, "Dispatch WhatsApp message copied!");
+        }
+
+        function confirmSendModalWhatsApp() {
+            const p = shipments.find(s => s.id === modalDispatchParcelId) || getActiveParcel();
+            const msg = document.getElementById("modal-dispatch-message").value;
+            window.open(`https://wa.me/${sanitizePhone(p.phone)}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+            closeAutoDispatchModal();
+        }
+
+        function sendWhatsAppForActive() {
+            sendWhatsAppFor(getActiveParcel().id);
+        }
+
+        function sendWhatsAppFor(id) {
+            if (!guardPermission("sendWhatsApp", "send WhatsApp messages")) return;
+            const p = shipments.find(s => s.id === id) || getActiveParcel();
+            const liveUrl = buildClientDirectTrackUrl(p.id);
+            const msg = `Hello ${p.customerName}! 🚚\n\nYour *MK Delivery* parcel (*${p.id}*) is currently *${STATUS_STEPS[p.statusIndex]}*.\n\n🔐 Private Tracking PIN: *${p.parcelPin || "4829"}*\n📍 Drop-off: ${p.dropoff}\n⏱️ ETA: ${p.etaMinutes} mins\n🛰️ Live GPS Map: ${liveUrl}`;
+            window.open(`https://wa.me/${sanitizePhone(p.phone)}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+        }
+
+        function openSupportWhatsApp() {
+            const msg = "Hello MK Delivery Mauritius! I would like assistance with a parcel delivery.";
+            window.open(`https://wa.me/${appSettings.waPhoneClean}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+        }
+
+        // =========================================================
+        // LEAFLET LIVE GPS MAP & SIMULATION ENGINE
+        // =========================================================
+        function initMap() {
+            map = L.map("live-map", { zoomControl: true }).setView([-20.22, 57.55], 10);
+            L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+                attribution: "&copy; OpenStreetMap &copy; CARTO",
+                subdomains: "abcd",
+                maxZoom: 19
+            }).addTo(map);
+        }
+
+        function interpolateCoords(start, end, t) {
+            return [
+                start[0] + (end[0] - start[0]) * t,
+                start[1] + (end[1] - start[1]) * t
+            ];
+        }
+
+        function updateMapForParcel(parcel, fitBounds = true) {
+            if (!map || !parcel) return;
+
+            if (pickupMarker) map.removeLayer(pickupMarker);
+            if (dropoffMarker) map.removeLayer(dropoffMarker);
+            if (vehicleMarker) map.removeLayer(vehicleMarker);
+            if (routeLine) map.removeLayer(routeLine);
+            if (privacyZoneCircle) map.removeLayer(privacyZoneCircle);
+
+            const isAddressRedacted = shouldRedactParcelAddress(parcel);
+            const displayDropoffCoords = isAddressRedacted
+                ? getGeneralizedCoords(parcel.dropoffCoords, parcel.id)
+                : parcel.dropoffCoords;
+
+            const zoneBadge = document.getElementById("map-privacy-zone-badge");
+            if (zoneBadge) {
+                if (isAddressRedacted) zoneBadge.classList.remove("hidden");
+                else zoneBadge.classList.add("hidden");
+            }
+
+            const pickupIcon = L.divIcon({
+                className: "custom-div-icon",
+                html: `<div style="background:#27272A;color:#fff;width:28px;height:28px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:2px solid #A1A1AA;font-size:11px;font-weight:800;">P</div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+            });
+
+            const dropoffIcon = L.divIcon({
+                className: "custom-div-icon",
+                html: `<div style="background:${isAddressRedacted ? "#059669" : "#DC2626"};color:#fff;width:30px;height:30px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;font-size:11px;font-weight:800;">${isAddressRedacted ? "Z" : "D"}</div>`,
+                iconSize: [30, 30],
+                iconAnchor: [15, 15]
+            });
+
+            const currentCoords = interpolateCoords(parcel.pickupCoords, displayDropoffCoords, parcel.progress);
+
+            const vehicleIcon = L.divIcon({
+                className: "custom-div-icon",
+                html: `<div class="vehicle-pulse" style="background:#000;width:40px;height:40px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:2px solid #EF4444;overflow:hidden;">
+                        <img src="1000047701.jpg" alt="MK" style="width:100%;height:100%;object-fit:cover;transform:scale(1.15);" onerror="this.style.display='none';">
+                       </div>`,
+                iconSize: [40, 40],
+                iconAnchor: [20, 20]
+            });
+
+            pickupMarker = L.marker(parcel.pickupCoords, { icon: pickupIcon }).addTo(map)
+                .bindPopup(`<b>Pickup Hub:</b><br>${parcel.pickup}`);
+
+            const maskedDropoff = maskDeliveryAddress(parcel.dropoff, parcel);
+            dropoffMarker = L.marker(displayDropoffCoords, { icon: dropoffIcon }).addTo(map)
+                .bindPopup(`<b>${isAddressRedacted ? "Privacy Zone (~420m):" : "Drop-off Destination:"}</b><br>${maskedDropoff}`);
+
+            if (isAddressRedacted) {
+                privacyZoneCircle = L.circle(displayDropoffCoords, {
+                    color: "#10B981",
+                    fillColor: "#10B981",
+                    fillOpacity: 0.16,
+                    weight: 2,
+                    dashArray: "5, 5",
+                    radius: 420
+                }).addTo(map);
+            }
+
+            vehicleMarker = L.marker(currentCoords, { icon: vehicleIcon }).addTo(map)
+                .bindPopup(`<b>${parcel.id}</b><br>${parcel.driver}<br>Status: ${STATUS_STEPS[parcel.statusIndex]}`);
+
+            routeLine = L.polyline([parcel.pickupCoords, currentCoords, displayDropoffCoords], {
+                color: "#EF4444",
+                weight: 4,
+                opacity: 0.85,
+                dashArray: "8, 8"
+            }).addTo(map);
+
+            if (fitBounds) {
+                const bounds = L.latLngBounds([parcel.pickupCoords, displayDropoffCoords, currentCoords]);
+                map.fitBounds(bounds, { padding: [55, 55] });
+            }
+
+            updateTelemetryHUD(parcel, currentCoords);
+        }
+
+        function updateTelemetryHUD(parcel, currentCoords) {
+            document.getElementById("hud-eta").textContent = parcel.statusIndex === 4 ? "Arrived" : `${parcel.etaMinutes} mins`;
+            document.getElementById("hud-speed").textContent = parcel.statusIndex === 4 ? "0 km/h" : `${parcel.speedKmh} km/h`;
+            document.getElementById("hud-coords").textContent = `${currentCoords[0].toFixed(3)}, ${currentCoords[1].toFixed(3)}`;
+        }
+
+        function startLiveSimulation() {
+            if (simTimer) clearInterval(simTimer);
+            simTimer = setInterval(() => {
+                if (!isSimRunning) return;
+                const p = getActiveParcel();
+                if (!p || p.statusIndex === 4) return;
+
+                p.progress += 0.008;
+                if (p.progress >= 0.96) p.progress = 0.35;
+                p.speedKmh = Math.max(38, Math.min(68, p.speedKmh + Math.floor(Math.random() * 5) - 2));
+                p.etaMinutes = Math.max(2, Math.round((1 - p.progress) * 32));
+                updateMapForParcel(p, false);
+            }, 2500);
+        }
+
+        function toggleSimulation() {
+            isSimRunning = !isSimRunning;
+            document.getElementById("sim-toggle-label").textContent = isSimRunning ? "Pause GPS" : "Resume GPS";
+            document.getElementById("sim-toggle-icon").setAttribute("data-lucide", isSimRunning ? "pause" : "play");
+            lucide.createIcons();
+        }
+
+        function recenterMap() {
+            updateMapForParcel(getActiveParcel(), true);
+        }
+
+        // =========================================================
+        // PARCEL ACTIONS, BOOKING & ANDROID AUTO
+        // =========================================================
+        function selectParcel(id) {
+            activeParcelId = id;
+            updateMapForParcel(getActiveParcel(), true);
+            renderAll();
+        }
+
+        function searchParcelById(e) {
+            e.preventDefault();
+            const q = document.getElementById("parcel-search-input").value.trim().toUpperCase();
+            const found = shipments.find(s => s.id === q || s.id.endsWith(q));
+            if (found) {
+                selectParcel(found.id);
+                showToast(`Loaded parcel ${found.id}`, "success");
+            } else {
+                showToast(`No parcel matching "${q}" found.`, "error");
+            }
+        }
+
+        function copyTrackingNumber() {
+            copyTextSafe(getActiveParcel().id, `Copied Tracking ID: ${getActiveParcel().id}`);
+        }
+
+        function copyClientDirectTrackUrl(id = null) {
+            const targetId = id || getActiveParcel().id;
+            copyTextSafe(buildClientDirectTrackUrl(targetId), `Copied Live Client Link for ${targetId}`);
+        }
+
+        function advanceActiveParcelStatus() {
+            if (!guardPermission("updateStatus", "advance parcel delivery stage")) return;
+            const p = getActiveParcel();
+            if (p.statusIndex >= 4) {
+                showToast("Parcel is already Delivered.", "info");
+                return;
+            }
+            p.statusIndex += 1;
+            const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            p.timestamps[p.statusIndex] = `${nowTime} - ${STATUS_STEPS[p.statusIndex]}`;
+
+            if (p.statusIndex === 3) {
+                p.progress = Math.max(p.progress, 0.72);
+                savePersistedState();
+                updateMapForParcel(p, false);
+                renderAll();
+                dispatchAndNotifyClient(p.id, true);
+                return;
+            }
+
+            if (p.statusIndex === 4) {
+                p.progress = 1.0;
+                p.etaMinutes = 0;
+                p.speedKmh = 0;
+                showToast(`Parcel ${p.id} marked DELIVERED!`, "success");
+            } else {
+                showToast(`Updated ${p.id} to ${STATUS_STEPS[p.statusIndex]}`, "info");
+            }
+
+            savePersistedState();
+            updateMapForParcel(p, false);
+            renderAll();
+        }
+
+        function markActiveParcelDelivered() {
+            if (!guardPermission("updateStatus", "mark parcel delivered")) return;
+            const p = getActiveParcel();
+            p.statusIndex = 4;
+            p.progress = 1.0;
+            p.etaMinutes = 0;
+            p.speedKmh = 0;
+            const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            p.timestamps[4] = `${nowTime} - Delivered & Confirmed by Driver`;
+            savePersistedState();
+            updateMapForParcel(p, false);
+            renderAll();
+            showToast(`Parcel ${p.id} Delivered!`, "success");
+        }
+
+        function launchAndroidAuto(mode = "maps") {
+            if (!guardPermission("launchAndroidAuto", "launch Android Auto navigation")) return;
+            const p = getActiveParcel();
+            const coords = shouldRedactParcelAddress(p) ? getGeneralizedCoords(p.dropoffCoords, p.id) : p.dropoffCoords;
+            if (mode === "geo") {
+                window.open(`geo:${coords[0]},${coords[1]}?q=${coords[0]},${coords[1]}(${encodeURIComponent(p.id)})`, "_blank");
+            } else {
+                window.open(buildAndroidAutoUrl(coords[0], coords[1], p.dropoff), "_blank", "noopener,noreferrer");
+            }
+            showToast(`Launching Android Auto route for ${p.id}...`, "success");
+        }
+
+        function copyAndroidAutoUrl() {
+            copyTextSafe(document.getElementById("aa-deeplink-input").value, "Android Auto navigation URI copied!");
+        }
+
+        function applyDropoffPreset() {
+            const val = document.getElementById("book-dropoff-preset").value;
+            const parts = val.split("|");
+            if (parts[2]) document.getElementById("book-dropoff-address").value = parts[2];
+        }
+
+        function handleBookParcel(e) {
+            e.preventDefault();
+            if (!guardPermission("createParcels", "book new parcels")) return;
+
+            const name = document.getElementById("book-name").value.trim();
+            const phone = document.getElementById("book-phone").value.trim();
+            const pickupParts = document.getElementById("book-pickup").value.split("|");
+            const dropoffPresetParts = document.getElementById("book-dropoff-preset").value.split("|");
+            const dropoffAddr = document.getElementById("book-dropoff-address").value.trim();
+            const partnerId = document.getElementById("book-partner-select").value;
+            const amountRs = Number(document.getElementById("book-amount").value) || 250;
+            const paymentStatus = document.getElementById("book-payment-status").value;
+            const desc = document.getElementById("book-desc").value.trim();
+            const initialStatus = Number(document.getElementById("book-initial-status").value);
+
+            const newId = `MK-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+            const newPin = `${Math.floor(1000 + Math.random() * 9000)}`;
+            const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+            const newParcel = {
+                id: newId,
+                parcelPin: newPin,
+                partnerId,
+                dateSent: new Date().toISOString().split("T")[0],
+                amountRs,
+                paymentStatus,
+                customerName: name,
+                phone,
+                pickup: pickupParts[0],
+                pickupCoords: [parseFloat(pickupParts[1]), parseFloat(pickupParts[2])],
+                dropoff: dropoffAddr,
+                dropoffCoords: [parseFloat(dropoffPresetParts[0]), parseFloat(dropoffPresetParts[1])],
+                description: desc,
+                statusIndex: initialStatus,
+                driver: "Ashwin Ramkissoon • Van 7721 NV 25",
+                etaMinutes: 25,
+                speedKmh: 50,
+                progress: initialStatus >= 3 ? 0.55 : 0.18,
+                timestamps: [
+                    `${nowTime} - Order Booked Online`,
+                    `${nowTime} - Picked Up at Hub`,
+                    initialStatus >= 2 ? `${nowTime} - In Transit` : "Scheduled",
+                    initialStatus >= 3 ? `${nowTime} - Out for Delivery` : "Pending",
+                    "Pending Delivery"
+                ]
+            };
+
+            shipments.unshift(newParcel);
+            activeParcelId = newId;
+            savePersistedState();
+            switchTab("track");
+            updateMapForParcel(newParcel, true);
+            renderAll();
+
+            if (initialStatus === 3) {
+                dispatchAndNotifyClient(newId, true);
+            } else {
+                showToast(`Booked ${newId} (Private PIN: ${newPin})!`, "success");
+            }
+        }
+
+        // =========================================================
+        // PARTNER PROFILES & FINANCIAL LEDGER ACTIONS
+        // =========================================================
+        function toggleAddPartnerForm() {
+            if (!guardPermission("managePartners", "add partner profiles")) return;
+            document.getElementById("add-partner-form").classList.toggle("hidden");
+        }
+
+        function handleCreatePartner(e) {
+            e.preventDefault();
+            if (!guardPermission("managePartners", "create partner profiles")) return;
+            const newPartner = {
+                id: "PRT-" + String(partners.length + 1).padStart(2, "0"),
+                name: document.getElementById("new-partner-name").value.trim(),
+                contactPerson: document.getElementById("new-partner-contact").value.trim(),
+                phone: document.getElementById("new-partner-phone").value.trim(),
+                defaultHub: document.getElementById("new-partner-hub").value.trim(),
+                category: "Registered Merchant Partner"
+            };
+            partners.push(newPartner);
+            selectedPartnerId = newPartner.id;
+            e.target.reset();
+            toggleAddPartnerForm();
+            savePersistedState();
+            renderAll();
+            showToast(`Added Partner: ${newPartner.name}`, "success");
+        }
+
+        function selectPartner(partnerId) {
+            selectedPartnerId = partnerId;
+            renderPartnersSection();
+        }
+
+        function openPartnerFromActiveParcel() {
+            const p = getActiveParcel();
+            if (p && p.partnerId) selectedPartnerId = p.partnerId;
+            switchTab("partners");
+        }
+
+        function toggleParcelPayment(parcelId) {
+            if (!guardPermission("togglePayments", "toggle Paid/Pending settlement")) return;
+            const s = shipments.find(item => item.id === parcelId);
+            if (!s) return;
+            s.paymentStatus = s.paymentStatus === "Paid" ? "Pending" : "Paid";
+            savePersistedState();
+            renderAll();
+            showToast(`${s.id} marked ${s.paymentStatus} (Rs ${s.amountRs})`, "success");
+        }
+
+        function updateParcelAmount(parcelId, newVal) {
+            if (!guardPermission("editParcels", "edit parcel Rupee fee")) return;
+            const s = shipments.find(item => item.id === parcelId);
+            if (!s) return;
+            s.amountRs = Math.max(0, Number(newVal) || 0);
+            savePersistedState();
+            renderAll();
+        }
+
+        function deleteParcel(parcelId) {
+            if (!guardPermission("editParcels", "delete parcels")) return;
+            if (shipments.length <= 1) {
+                showToast("At least one active parcel must remain.", "error");
+                return;
+            }
+            shipments = shipments.filter(s => s.id !== parcelId);
+            if (activeParcelId === parcelId) activeParcelId = shipments[0].id;
+            savePersistedState();
+            updateMapForParcel(getActiveParcel(), true);
+            renderAll();
+            showToast(`Removed parcel ${parcelId}`, "info");
+        }
+
+        function sendPartnerWhatsAppStatement(partnerId) {
+            if (!guardPermission("sendWhatsApp", "send WhatsApp partner statements")) return;
+            const partner = partners.find(p => p.id === partnerId);
+            const pParcels = shipments.filter(s => s.partnerId === partnerId);
+            const totalRs = pParcels.reduce((acc, s) => acc + (Number(s.amountRs) || 0), 0);
+            const paidRs = pParcels.filter(s => s.paymentStatus === "Paid").reduce((acc, s) => acc + (Number(s.amountRs) || 0), 0);
+            const pendingRs = totalRs - paidRs;
+
+            const lines = pParcels.map(s => `• ${s.id}: Rs ${s.amountRs} (${s.paymentStatus}) — ${STATUS_STEPS[s.statusIndex]}`).join("\n");
+            const msg = `Hello *${partner.name}*! 📊\n\nHere is your *MK Delivery Mauritius* Partner Statement:\n\n📦 *Total Parcels Sent:* ${pParcels.length}\n✅ *Settled / Paid:* Rs ${paidRs.toLocaleString()}\n⏳ *Pending / COD Due:* Rs ${pendingRs.toLocaleString()}\n💰 *Overall Total:* Rs ${totalRs.toLocaleString()}\n\n*Itemized Parcels:*\n${lines}\n\nThank you for partnering with MK Delivery!`;
+
+            window.open(`https://wa.me/${sanitizePhone(partner.phone)}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+        }
+
+        // =========================================================
+        // NAVIGATION & FULL UI RENDERING
+        // =========================================================
+        function switchTab(tabName) {
+            document.querySelectorAll(".tab-panel").forEach(panel => panel.classList.add("hidden"));
+            document.getElementById(`tab-${tabName}`).classList.remove("hidden");
+
+            document.querySelectorAll(".tab-btn").forEach(btn => {
+                btn.className = "tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition bg-obsidian-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800";
+            });
+            const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            if (activeBtn) {
+                activeBtn.className = "tab-btn active flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition bg-mkred-600 text-white shadow-lg shadow-mkred-600/25";
+            }
+
+            if (tabName === "track" && map) {
+                setTimeout(() => {
+                    map.invalidateSize();
+                    updateMapForParcel(getActiveParcel(), true);
+                }, 120);
+            }
+            lucide.createIcons();
+        }
+
+        function syncBrandLinks() {
+            const ttAnchor = document.getElementById("header-tiktok-anchor");
+            const ttLabel = document.getElementById("header-tiktok-label");
+            const socialBtn = document.getElementById("social-tiktok-btn");
+            const socialHandle = document.getElementById("social-tiktok-handle");
+
+            if (ttAnchor) ttAnchor.href = appSettings.tiktokUrl;
+            if (ttLabel) ttLabel.textContent = appSettings.tiktokHandle;
+            if (socialBtn) socialBtn.href = appSettings.tiktokUrl;
+            if (socialHandle) socialHandle.textContent = appSettings.tiktokHandle;
+        }
+
+        function syncHeaderAndRoleUI() {
+            // Privacy Pill
+            const privPill = document.getElementById("header-privacy-pill");
+            const privIcon = document.getElementById("header-privacy-icon");
+            const privText = document.getElementById("header-privacy-text");
+            if (privacySettings.shieldEnabled) {
+                privPill.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold border transition bg-emerald-950/60 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70";
+                privIcon.setAttribute("data-lucide", "shield-check");
+                privText.textContent = "Privacy: ON";
+            } else {
+                privPill.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition bg-obsidian-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800";
+                privIcon.setAttribute("data-lucide", "shield-off");
+                privText.textContent = "Privacy: OFF";
+            }
+
+            // Role Pill
+            const roleText = document.getElementById("header-role-text");
+            const roleIcon = document.getElementById("header-role-icon");
+            if (isOwnerUnlocked && activeRole === "owner") {
+                roleText.textContent = "Owner (Unlocked)";
+                roleIcon.setAttribute("data-lucide", "unlock");
+            } else {
+                roleText.textContent = `Role: ${activeRole.toUpperCase()}`;
+                roleIcon.setAttribute("data-lucide", "lock");
+            }
+
+            const roleSelect = document.getElementById("role-preview-select");
+            if (roleSelect) roleSelect.value = activeRole;
+
+            const ownerBadge = document.getElementById("owner-lock-badge");
+            const ownerLockBtn = document.getElementById("owner-lock-toggle-btn");
+            if (ownerBadge && ownerLockBtn) {
+                ownerBadge.textContent = isOwnerUnlocked ? "OWNER UNLOCKED" : "OWNER LOCKED";
+                ownerLockBtn.querySelector("span").textContent = isOwnerUnlocked ? "Lock Owner Mode" : "Unlock Owner Mode";
+            }
+
+            // Sync Owner Privacy Control Center Switches
+            const privMap = {
+                "priv-toggle-pii": privacySettings.maskPII,
+                "priv-toggle-address": privacySettings.redactAddress,
+                "priv-toggle-pin": privacySettings.requireParcelPin,
+                "priv-toggle-cod": privacySettings.hideCodPublic,
+                "priv-toggle-autodelivered": privacySettings.autoRedactDelivered
+            };
+            Object.keys(privMap).forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.className = `w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors inline-flex items-center ${
+                        privMap[id] ? "bg-emerald-500 justify-end" : "bg-zinc-700 justify-start"
+                    }`;
+                }
+            });
+            const ownerPrivPill = document.getElementById("owner-privacy-status-pill");
+            if (ownerPrivPill) {
+                ownerPrivPill.textContent = privacySettings.shieldEnabled ? "SHIELD ACTIVE" : "SHIELD PAUSED";
+            }
+
+            // Enforce Role Permissions on Annotated Buttons/Inputs
+            document.querySelectorAll("[data-perm]").forEach(el => {
+                const perm = el.getAttribute("data-perm");
+                if (hasPermission(perm)) el.classList.remove("perm-locked");
+                else el.classList.add("perm-locked");
+            });
+        }
+
+        function renderShipmentPills() {
+            const container = document.getElementById("shipment-selector-pills");
+            if (!container) return;
+            container.innerHTML = shipments.map(s => {
+                const isSelected = s.id === activeParcelId;
+                const partner = partners.find(pt => pt.id === s.partnerId);
+                return `
+                    <button onclick="selectParcel('${s.id}')" class="text-left p-3.5 rounded-xl border transition flex flex-col justify-between gap-2 ${
+                        isSelected
+                            ? "bg-gradient-to-br from-mkred-600/20 via-obsidian-900 to-black border-mkred-500 shadow-lg shadow-mkred-600/15"
+                            : "bg-black border-zinc-800 hover:border-zinc-600"
+                    }">
+                        <div class="flex items-center justify-between gap-2 w-full">
+                            <span class="font-mono text-xs font-black ${isSelected ? "text-mkred-400" : "text-white"}">${s.id}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                s.statusIndex === 4
+                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                    : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                            }">${STATUS_STEPS[s.statusIndex]}</span>
+                        </div>
+                        <div class="text-xs font-bold text-zinc-200 truncate w-full">${maskCustomerName(s.customerName, s)} • ${maskDeliveryAddress(s.dropoff, s)}</div>
+                        <div class="flex items-center justify-between text-[11px] text-zinc-400 w-full pt-1 border-t border-zinc-800/80">
+                            <span>${partner ? partner.name : "Direct"}</span>
+                            <span class="font-mono font-bold text-zinc-200">${formatParcelFeeDisplay(s)}</span>
+                        </div>
+                    </button>
+                `;
+            }).join("");
+        }
+
+        function renderActiveParcelDetails() {
+            const p = getActiveParcel();
+            if (!p) return;
+            const partner = partners.find(pt => pt.id === p.partnerId);
+
+            document.getElementById("detail-id").textContent = p.id;
+            document.getElementById("detail-desc").textContent = p.description;
+
+            const privBadge = document.getElementById("privacy-active-badge");
+            if (privacySettings.shieldEnabled || shouldMaskParcelPII(p)) privBadge.classList.remove("hidden");
+            else privBadge.classList.add("hidden");
+
+            const isPinGated = isParcelPinRequiredAndLocked(p);
+            const pinPill = document.getElementById("detail-parcel-pin-pill");
+            pinPill.textContent = isPinGated ? "PIN: ••••" : `PIN: ${p.parcelPin || "4829"}`;
+
+            const gateCard = document.getElementById("customer-pin-gate-card");
+            if (isPinGated) gateCard.classList.remove("hidden");
+            else gateCard.classList.add("hidden");
+
+            const mName = maskCustomerName(p.customerName, p);
+            const mPhone = maskPhoneNumber(p.phone, p);
+            const mDropoff = maskDeliveryAddress(p.dropoff, p);
+
+            document.getElementById("detail-customer-name").textContent = mName;
+            document.getElementById("detail-customer-phone").textContent = mPhone;
+            document.getElementById("detail-avatar").textContent = p.piiPurged ? "AN" : mName.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase();
+            document.getElementById("detail-pickup").textContent = p.pickup;
+            document.getElementById("detail-dropoff").textContent = mDropoff;
+            document.getElementById("detail-partner-link").textContent = partner ? partner.name : "Direct Booking";
+
+            const feeBadge = document.getElementById("detail-fee-badge");
+            feeBadge.textContent = formatParcelFeeDisplay(p);
+            feeBadge.className = `font-mono text-xs font-bold ${p.paymentStatus === "Paid" ? "text-emerald-400" : "text-amber-400"}`;
+
+            const statusBadge = document.getElementById("detail-status-badge");
+            statusBadge.textContent = STATUS_STEPS[p.statusIndex];
+            statusBadge.className = p.statusIndex === 4
+                ? "px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                : "px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30";
+
+            const coords = shouldRedactParcelAddress(p) ? getGeneralizedCoords(p.dropoffCoords, p.id) : p.dropoffCoords;
+            document.getElementById("android-auto-url-preview").textContent = buildAndroidAutoUrl(coords[0], coords[1], mDropoff);
+
+            const timelineEl = document.getElementById("timeline-container");
+            timelineEl.innerHTML = STATUS_STEPS.map((step, idx) => {
+                const isDone = idx <= p.statusIndex;
+                const isCurrent = idx === p.statusIndex;
+                return `
+                    <div class="flex items-start gap-3">
+                        <div class="flex flex-col items-center">
+                            <div class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black ${
+                                isDone ? "bg-mkred-600 text-white" : "bg-zinc-900 text-zinc-500 border border-zinc-700"
+                            } ${isCurrent ? "ring-4 ring-mkred-500/25" : ""}">
+                                ${isDone ? "✓" : idx + 1}
+                            </div>
+                            ${idx < STATUS_STEPS.length - 1 ? `<div class="w-0.5 h-6 ${idx < p.statusIndex ? "bg-mkred-600" : "bg-zinc-800"}"></div>` : ""}
+                        </div>
+                        <div class="pt-0.5">
+                            <div class="text-xs font-bold ${isDone ? "text-white" : "text-zinc-500"}">${step}</div>
+                            <div class="text-[11px] text-zinc-400">${p.timestamps[idx] || ""}</div>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderPartnersSection() {
+            const grid = document.getElementById("partner-cards-grid");
+            const ledgerContainer = document.getElementById("partner-ledger-container");
+            const bookSelect = document.getElementById("book-partner-select");
+
+            if (bookSelect) {
+                bookSelect.innerHTML = partners.map(pt => `<option value="${pt.id}">${pt.name}</option>`).join("");
+            }
+
+            if (grid) {
+                grid.innerHTML = partners.map(pt => {
+                    const pParcels = shipments.filter(s => s.partnerId === pt.id);
+                    const totalRs = pParcels.reduce((sum, s) => sum + (Number(s.amountRs) || 0), 0);
+                    const isSelected = pt.id === selectedPartnerId;
+                    return `
+                        <button onclick="selectPartner('${pt.id}')" class="text-left p-5 rounded-2xl border transition flex flex-col justify-between gap-4 ${
+                            isSelected
+                                ? "bg-gradient-to-br from-amber-500/15 via-obsidian-900 to-black border-amber-400 shadow-xl"
+                                : "bg-obsidian-900 border-zinc-800 hover:border-zinc-600"
+                        }">
+                            <div class="flex items-start justify-between w-full">
+                                <div>
+                                    <span class="font-mono text-[10px] font-bold text-zinc-500">${pt.id}</span>
+                                    <h3 class="text-base font-black text-white mt-0.5">${pt.name}</h3>
+                                    <p class="text-xs text-zinc-400">${pt.category}</p>
+                                </div>
+                                <span class="px-2.5 py-1 rounded-lg bg-black border border-zinc-800 font-mono text-xs font-extrabold text-amber-300">
+                                    ${pParcels.length} Parcels
+                                </span>
+                            </div>
+                            <div class="pt-3 border-t border-zinc-800 flex items-center justify-between w-full">
+                                <span class="text-xs text-zinc-400">Cumulative Total</span>
+                                <span class="font-mono text-lg font-black text-emerald-400">Rs ${totalRs.toLocaleString()}</span>
+                            </div>
+                        </button>
+                    `;
+                }).join("");
+            }
+
+            if (ledgerContainer) {
+                const partner = partners.find(pt => pt.id === selectedPartnerId) || partners[0];
+                const partnerParcels = shipments.filter(s => s.partnerId === partner.id);
+                const totalRs = partnerParcels.reduce((sum, s) => sum + (Number(s.amountRs) || 0), 0);
+                const paidRs = partnerParcels.filter(s => s.paymentStatus === "Paid").reduce((sum, s) => sum + (Number(s.amountRs) || 0), 0);
+                const pendingRs = totalRs - paidRs;
+
+                ledgerContainer.innerHTML = `
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-xl font-black text-white">${partner.name} — Parcel & Payment Ledger</h3>
+                                <span class="font-mono text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">${partner.phone}</span>
+                            </div>
+                            <p class="text-xs text-zinc-400 mt-0.5">Contact: ${partner.contactPerson} • Default Hub: ${partner.defaultHub}</p>
+                        </div>
+                        <button data-perm="sendWhatsApp" onclick="sendPartnerWhatsAppStatement('${partner.id}')" class="bg-[#25D366] hover:brightness-110 text-black font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition shrink-0">
+                            <i data-lucide="message-circle" class="w-4 h-4"></i>
+                            <span>Send Statement via WhatsApp</span>
+                        </button>
+                    </div>
+
+                    <!-- 4 Financial KPIs -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        <div class="bg-black p-4 rounded-xl border border-zinc-800">
+                            <div class="text-[11px] font-bold text-zinc-500 uppercase">Total Parcels Sent</div>
+                            <div class="font-mono text-2xl font-black text-white mt-1">${partnerParcels.length}</div>
+                        </div>
+                        <div class="bg-black p-4 rounded-xl border border-emerald-500/30">
+                            <div class="text-[11px] font-bold text-emerald-400 uppercase">Settled / Paid</div>
+                            <div class="font-mono text-2xl font-black text-emerald-400 mt-1">Rs ${paidRs.toLocaleString()}</div>
+                        </div>
+                        <div class="bg-black p-4 rounded-xl border border-amber-500/30">
+                            <div class="text-[11px] font-bold text-amber-400 uppercase">Pending / COD Due</div>
+                            <div class="font-mono text-2xl font-black text-amber-400 mt-1">Rs ${pendingRs.toLocaleString()}</div>
+                        </div>
+                        <div class="bg-black p-4 rounded-xl border border-mkred-500/40">
+                            <div class="text-[11px] font-bold text-mkred-400 uppercase">Overall Payment Total</div>
+                            <div class="font-mono text-2xl font-black text-white mt-1">Rs ${totalRs.toLocaleString()}</div>
+                        </div>
+                    </div>
+
+                    <!-- Itemized Parcel Table -->
+                    <div class="overflow-x-auto rounded-xl border border-zinc-800">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-black border-b border-zinc-800 text-[11px] uppercase text-zinc-400">
+                                    <th class="py-3 px-4">Parcel ID & Date</th>
+                                    <th class="py-3 px-4">Recipient (Privacy Shielded)</th>
+                                    <th class="py-3 px-4">Destination</th>
+                                    <th class="py-3 px-4">Transit Stage</th>
+                                    <th class="py-3 px-4">Fee (Rs)</th>
+                                    <th class="py-3 px-4">Settlement</th>
+                                    <th class="py-3 px-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-zinc-800/80 text-xs bg-obsidian-950">
+                                ${partnerParcels.map(s => `
+                                    <tr class="hover:bg-zinc-900/70 transition">
+                                        <td class="py-3.5 px-4 whitespace-nowrap">
+                                            <div class="font-mono font-extrabold text-white">${s.id}</div>
+                                            <div class="text-[11px] text-zinc-500">${s.dateSent}</div>
+                                        </td>
+                                        <td class="py-3.5 px-4">
+                                            <div class="font-bold text-white">${maskCustomerName(s.customerName, s)}</div>
+                                            <div class="font-mono text-[11px] text-zinc-400">${maskPhoneNumber(s.phone, s)}</div>
+                                        </td>
+                                        <td class="py-3.5 px-4 max-w-[200px] truncate text-zinc-300">${maskDeliveryAddress(s.dropoff, s)}</td>
+                                        <td class="py-3.5 px-4 whitespace-nowrap">
+                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                                                s.statusIndex === 4
+                                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                                                    : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                            }">${STATUS_STEPS[s.statusIndex]}</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 whitespace-nowrap">
+                                            <div class="flex items-center gap-1 font-mono font-extrabold text-white">
+                                                <span>Rs</span>
+                                                <input data-perm="editParcels" type="number" min="0" step="25" value="${s.amountRs}" onchange="updateParcelAmount('${s.id}', this.value)" class="w-20 bg-obsidian-900 border border-zinc-700 rounded px-2 py-1 text-xs font-mono font-extrabold text-white">
+                                            </div>
+                                        </td>
+                                        <td class="py-3.5 px-4 whitespace-nowrap">
+                                            <button data-perm="togglePayments" onclick="toggleParcelPayment('${s.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition ${
+                                                s.paymentStatus === "Paid"
+                                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                                    : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                            }">${s.paymentStatus === "Paid" ? "✓ Paid" : "⏳ Pending"}</button>
+                                        </td>
+                                        <td class="py-3.5 px-4 whitespace-nowrap text-right space-x-1">
+                                            <button onclick="selectParcel('${s.id}'); switchTab('track');" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-[11px]">Map</button>
+                                            <button data-perm="updateStatus" onclick="dispatchAndNotifyClient('${s.id}')" class="px-2.5 py-1 rounded-lg bg-[#25D366]/20 hover:bg-[#25D366]/30 text-[#25D366] font-bold text-[11px]">Notify</button>
+                                            <button data-perm="editParcels" onclick="deleteParcel('${s.id}')" class="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 font-bold text-[11px]" title="Delete Parcel">✕</button>
+                                        </td>
+                                    </tr>
+                                `).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+        }
+
+        function renderCustomerDirectory() {
+            const dirEl = document.getElementById("customer-directory-list");
+            if (!dirEl) return;
+            const filter = (document.getElementById("customer-dir-filter")?.value || "").toLowerCase();
+
+            const filtered = shipments.filter(s =>
+                s.id.toLowerCase().includes(filter) ||
+                maskDeliveryAddress(s.dropoff, s).toLowerCase().includes(filter) ||
+                maskCustomerName(s.customerName, s).toLowerCase().includes(filter)
+            );
+
+            dirEl.innerHTML = filtered.map(s => {
+                const partner = partners.find(pt => pt.id === s.partnerId);
+                return `
+                    <div class="p-4 rounded-xl border border-zinc-800 bg-black hover:border-mkred-500/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-white text-sm">${maskCustomerName(s.customerName, s)}</span>
+                                <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-mkred-400 font-bold">${s.id}</span>
+                                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 border border-amber-500/30 text-amber-300">PIN: ${isParcelPinRequiredAndLocked(s) ? "••••" : (s.parcelPin || "4829")}</span>
+                            </div>
+                            <div class="text-xs text-zinc-400 font-mono">${maskPhoneNumber(s.phone, s)} • ${partner ? partner.name : "Partner"}</div>
+                            <div class="text-xs text-zinc-300 truncate max-w-xs">${maskDeliveryAddress(s.dropoff, s)}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="selectParcel('${s.id}'); switchTab('track');" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white">Live Map</button>
+                            <button data-perm="sendWhatsApp" onclick="sendWhatsAppFor('${s.id}')" class="px-3 py-2 rounded-xl bg-[#25D366]/20 hover:bg-[#25D366]/30 text-[#25D366] text-xs font-extrabold">WhatsApp</button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderAndroidAutoCockpit() {
+            const p = getActiveParcel();
+            if (!p) return;
+            const mDropoff = maskDeliveryAddress(p.dropoff, p);
+            const mName = maskCustomerName(p.customerName, p);
+            const mPhone = maskPhoneNumber(p.phone, p);
+            const coords = shouldRedactParcelAddress(p) ? getGeneralizedCoords(p.dropoffCoords, p.id) : p.dropoffCoords;
+
+            document.getElementById("aa-parcel-id").textContent = p.id;
+            document.getElementById("aa-destination-title").textContent = mDropoff;
+            document.getElementById("aa-customer-info").textContent = `Recipient: ${mName} • ${mPhone}`;
+            document.getElementById("aa-lat").textContent = coords[0].toFixed(4);
+            document.getElementById("aa-lng").textContent = coords[1].toFixed(4);
+            document.getElementById("aa-eta").textContent = p.statusIndex === 4 ? "Arrived" : `${p.etaMinutes} mins`;
+            document.getElementById("aa-deeplink-input").value = buildAndroidAutoUrl(coords[0], coords[1], mDropoff);
+
+            const stopList = document.getElementById("driver-stop-list");
+            stopList.innerHTML = shipments.map(s => `
+                <button onclick="selectParcel('${s.id}')" class="w-full text-left p-3 rounded-xl border transition flex items-center justify-between ${
+                    s.id === p.id ? "bg-mkred-600/15 border-mkred-500 text-white" : "bg-obsidian-900 border-zinc-800 text-zinc-300 hover:bg-zinc-900"
+                }">
+                    <div>
+                        <div class="text-xs font-bold">${s.id} • ${maskCustomerName(s.customerName, s)}</div>
+                        <div class="text-[11px] text-zinc-400 truncate max-w-[210px]">${maskDeliveryAddress(s.dropoff, s)}</div>
+                    </div>
+                    <span class="text-[11px] font-mono font-bold text-sky-400">${s.statusIndex === 4 ? "Done" : s.etaMinutes + "m"}</span>
+                </button>
+            `).join("");
+        }
+
+        function renderPermissionsMatrix() {
+            const tbody = document.getElementById("permissions-matrix-body");
+            if (!tbody) return;
+            const roles = ["owner", "driver", "partner", "customer"];
+            tbody.innerHTML = PERMISSION_DEFS.map(def => `
+                <tr class="hover:bg-zinc-900/50">
+                    <td class="py-3 px-3 font-semibold text-zinc-200">${def.label}</td>
+                    ${roles.map(role => {
+                        const checked = rolePermissions[role]?.[def.key];
+                        return `
+                            <td class="py-3 px-3 text-center">
+                                <input type="checkbox" ${checked ? "checked" : ""} ${role === "owner" ? "disabled" : ""} onchange="toggleRolePermission('${role}', '${def.key}')" class="w-4 h-4 rounded bg-black border-zinc-700 text-mkred-600 focus:ring-0 cursor-pointer">
+                            </td>
+                        `;
+                    }).join("")}
+                </tr>
+            `).join("");
+
+            const tplArea = document.getElementById("setting-dispatch-template");
+            if (tplArea && document.activeElement !== tplArea) {
+                tplArea.value = appSettings.dispatchMessageTemplate;
+            }
+            const autoWaBox = document.getElementById("setting-auto-open-wa");
+            if (autoWaBox) autoWaBox.checked = Boolean(appSettings.autoOpenWhatsAppOnDispatch);
+        }
+
+        function renderDispatchLogs() {
+            const listEl = document.getElementById("track-dispatch-log-list");
+            const badgeEl = document.getElementById("dispatch-log-count-badge");
+            if (badgeEl) badgeEl.textContent = `${dispatchLogs.length} Sent`;
+            if (!listEl) return;
+
+            if (!dispatchLogs.length) {
+                listEl.innerHTML = `<div class="bg-black rounded-xl p-4 text-center border border-zinc-800 text-xs text-zinc-400">No automatic dispatch alerts logged yet. Click "Dispatch & Auto-Notify Client" on any parcel to send a live tracking link.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = dispatchLogs.map(log => {
+                const parcel = shipments.find(s => s.id === log.parcelId);
+                const mName = parcel ? maskCustomerName(parcel.customerName, parcel) : maskCustomerName(log.customerName, { statusIndex: 0 });
+                const mPhone = parcel ? maskPhoneNumber(parcel.phone, parcel) : maskPhoneNumber(log.phone, { statusIndex: 0 });
+                return `
+                    <div class="bg-black rounded-xl p-3 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono font-bold text-emerald-400">${log.timestamp}</span>
+                                <span class="font-mono font-extrabold text-mkred-400">${log.parcelId}</span>
+                                <span class="font-bold text-white">→ ${mName}</span>
+                                <span class="font-mono text-zinc-400">(${mPhone})</span>
+                            </div>
+                            <div class="text-[11px] text-zinc-500 font-mono truncate max-w-md">${log.trackingUrl}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="copyClientDirectTrackUrl('${log.parcelId}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-[11px]">Copy Link</button>
+                            <button onclick="dispatchAndNotifyClient('${log.parcelId}')" class="px-2.5 py-1 rounded-lg bg-[#25D366]/20 hover:bg-[#25D366]/30 text-[#25D366] font-bold text-[11px]">Re-Send WA</button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderAll() {
+            syncBrandLinks();
+            syncHeaderAndRoleUI();
+            renderShipmentPills();
+            renderActiveParcelDetails();
+            renderPartnersSection();
+            renderCustomerDirectory();
+            renderAndroidAutoCockpit();
+            renderPermissionsMatrix();
+            renderDispatchLogs();
+            lucide.createIcons();
+        }
+
+        // Boot Application
+        window.addEventListener("DOMContentLoaded", () => {
+            loadPersistedState();
+            applyPersistedInlineTexts();
+            checkDeepLinkTrackParam();
+            initMap();
+            updateMapForParcel(getActiveParcel(), true);
+            renderAll();
+            startLiveSimulation();
+        });
+    </script>
+</body>
+</html>
